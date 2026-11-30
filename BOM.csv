@@ -1,0 +1,9 @@
+Item,Qty,Unit Price (USD),Shipping (USD),Total (USD),Vendor,Direct Product Link,Notes
+4-Layer PCB (100x100mm 5pcs) + Standard PCBA (2pcs Top Side),1,0.00,0.00,0.00,JLCPCB,https://cart.jlcpcb.com/quote,Update exact JLCPCB quote + shipping
+16x2 Parallel LCD Display,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Primary display
+PN532 / RC522 RFID Module,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,SPI RFID reader
+W5500 Ethernet LAN Module,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Optional wired Ethernet
+AS608 / R307 Fingerprint Sensor,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Optional fingerprint backup
+PCF8574AP DIP-16 IC + Sockets,2,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,LCD + Spare I2C expanders
+2.54mm Pin Headers + 2-Pin Screw Terminal + 3.3V Passive Buzzer + 5mm Red/Green LEDs,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Through-hole connectors
+18650 3.7V Li-Ion Cells + 1S2P Parallel Holder + CR2032 Cell,1,0.00,0.00,0.00,Local / Already Owned,PASTE_DIRECT_PRODUCT_LINK_OR_OWNED,Battery UPS backup
