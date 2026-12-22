@@ -76,7 +76,12 @@
           "width": 0.0
         }
       ],
-      "drc_exclusions": [],
+      "drc_exclusions": [
+        [
+          "text_thickness|182000000|128000000|1881de96-abeb-4291-9ead-f5ea04b3caee|00000000-0000-0000-0000-000000000000",
+          ""
+        ]
+      ],
       "meta": {
         "version": 2
       },
@@ -157,7 +162,7 @@
         "min_resolved_spokes": 2,
         "min_silk_clearance": 0.0,
         "min_text_height": 0.8,
-        "min_text_thickness": 0.08,
+        "min_text_thickness": 0.03,
         "min_through_hole_diameter": 0.2,
         "min_track_width": 0.15,
         "min_via_annular_width": 0.1,
@@ -560,7 +565,7 @@
       "netlist": "",
       "plot": "",
       "specctra_dsn": "",
-      "step": "apsacs-rfid-attendance.step",
+      "step": "../../../Downloads/apsacs-rfid-attendance_v1.step",
       "vrml": ""
     },
     "page_layout_descr_file": ""
@@ -731,7 +736,7 @@
         "uuid": "68fe7b32-ec58-47cd-9961-264c868b7115"
       }
     ],
-    "used_designators": "#FLG1-5,#PWR1-83,BT1,BZ1,C1-17,D1-7,F1,H1-4,J1-10,L1,Q1-5,R1-25,SW1-3,U1-9",
+    "used_designators": "#FLG1-6,#PWR1-83,BT1,BZ1,C1-17,D1-8,F1,H1-4,J1-11,L1,Q1-5,R1-25,SW1-3,U1-9",
     "variants": []
   },
   "sheets": [

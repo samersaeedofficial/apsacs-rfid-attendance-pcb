@@ -1,9 +1,18 @@
 Item,Qty,Unit Price (USD),Shipping (USD),Total (USD),Vendor,Direct Product Link,Notes
-4-Layer PCB (100x100mm 5pcs) + Standard PCBA (2pcs Top Side),1,0.00,0.00,0.00,JLCPCB,https://cart.jlcpcb.com/quote,Update exact JLCPCB quote + shipping
-16x2 Parallel LCD Display,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Primary display
-PN532 / RC522 RFID Module,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,SPI RFID reader
-W5500 Ethernet LAN Module,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Optional wired Ethernet
-AS608 / R307 Fingerprint Sensor,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Optional fingerprint backup
-PCF8574AP DIP-16 IC + Sockets,2,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,LCD + Spare I2C expanders
-2.54mm Pin Headers + 2-Pin Screw Terminal + 3.3V Passive Buzzer + 5mm Red/Green LEDs,1,0.00,0.00,0.00,AliExpress / Local,PASTE_DIRECT_PRODUCT_LINK,Through-hole connectors
-18650 3.7V Li-Ion Cells + 1S2P Parallel Holder + CR2032 Cell,1,0.00,0.00,0.00,Local / Already Owned,PASTE_DIRECT_PRODUCT_LINK_OR_OWNED,Battery UPS backup
+4-Layer PCB (100x100mm 5pcs) + Economic PCBA (2pcs Top Side),1,94.61,26.97,121.58,JLCPCB,https://cart.jlcpcb.com/quote,Cart $94.61 + $26.97 est. shipping ($111.58 with -$10 coupon)
+3D Printed Enclosure (Base Box + Lid + Stand - PA12-HP Nylon),1,161.61,35.00,196.61,JLC3DP,https://jlc3dp.com,Part 69 + Part 70 + Part 73 in PA12-HP Nylon ($186.61 with -$10 coupon; confirm combined JLCPCB shipping)
+ESP32-WROOM-32E-N8 Wi-Fi/BLE Module,2,5.28,4.50,15.05,AliExpress,https://www.aliexpress.com/item/1005002181430737.html,2pcs WROOM-32E-N8 for U5 footprint
+R503 Circular Capacitive Fingerprint Sensor,1,14.45,6.32,20.77,AliExpress,https://www.aliexpress.com/item/33053655412.html,GROW Official HZGROW R503 Standard M25 for J7 FP header
+16x2 LCD Display + PCF8574 I2C Backpack,1,5.30,0.00,5.30,AliExpress,https://www.aliexpress.com/item/1005007758009506.html,SNVI LCD1602 Yellow I2C 5V Choice (Free combined Choice ship) for J5
+PN532 NFC RFID V3 Module Kit + Card/Tag,1,5.93,0.00,5.93,AliExpress,https://www.aliexpress.com/item/1005009519771350.html,Red V3 SPI Choice (Free combined Choice ship) for J4
+W5500 Ethernet LAN Module,1,6.00,0.00,6.00,AliExpress,https://www.aliexpress.com/item/1005009353017777.html,SNVI W5500 Blue Choice (Free combined Choice ship) for J6
+KCD11 Mini Panel-Mount Rocker Switch (5pcs),1,2.16,0.00,2.16,AliExpress,https://www.aliexpress.com/item/1005009965178851.html,KCD11 10x15mm 2-Pin SPST Choice for SW1
+2x18650 Parallel Battery Holder (Type 1),1,2.05,0.00,2.05,AliExpress,https://www.aliexpress.com/item/1005007482296213.html,18650 Parallel Holder Choice for BAT_3V7 J2
+LiitoKala Lii-35A 18650 3.7V 3500mAh Battery (2pcs),2,9.50,9.76,28.76,AliExpress,https://www.aliexpress.com/item/1005008772558033.html,2pcs LiitoKala Lii-35A 3500mAh UPS backup
+100Pcs XH2.54mm 26AWG 300mm Double Header Wires,1,7.19,1.97,9.16,AliExpress,https://www.aliexpress.com/item/1005010616193528.html,Pre-crimped 30cm XH2.54mm wires for internal JST-XH wiring
+XH2.54mm Straight 2P/3P/4P/5P Connector Kit,1,4.32,0.00,4.32,AliExpress,https://www.aliexpress.com/item/1005003339109941.html,JST-XH 2.54mm Straight male/female sockets (Choice)
+260PCS XH2.54 6P/7P/8P/9P/10P Connector Kit,1,6.86,0.00,6.86,AliExpress,https://www.aliexpress.com/item/1005010504063782.html,JST-XH 2.54mm 6P-10P male/female sockets (Choice)
+NINDEJIN 322pcs M3 Flat Wafer Head Screws + Nuts,1,8.54,0.00,8.54,AliExpress,https://www.aliexpress.com/item/1005004320254996.html,M3 stainless steel screws & nuts (Choice)
+100pcs M3 (OD 4.5mm Length 4mm) Brass Heat-Set Inserts,1,3.98,0.00,3.98,AliExpress,https://www.aliexpress.com/item/1005013154968574.html,Brass knurled inserts for 3D printed pillars (Choice)
+5V Passive Buzzer & 5mm Red/Green LEDs & CR2032 Cell,1,0.00,0.00,0.00,Local / Already Owned,Already Owned,Buzzer/LEDs already owned; CR2032 cell sourced locally
+AliExpress Import Taxes (Pakistan Checkout),1,48.68,0.00,48.68,AliExpress,https://www.aliexpress.com,Estimated Pakistan checkout import taxes (update exact USD from Cart)

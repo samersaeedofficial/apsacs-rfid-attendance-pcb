@@ -1,25 +1,30 @@
 # APSACS Connect — Smart RFID Attendance Hardware (v2.0)
 
-<!-- IMPORTANT FOR HACK CLUB FABRICATE: Write every section below in YOUR OWN words (do NOT use AI-generated text!). -->
-
 ## What is this project?
-<!-- Write 2-4 sentences in your own words explaining what this device does. -->
+
+This is a Smart Attendance IOT Device. Students, Teachers and even staff can mark attendance from this hardware, student can tap their rfid card and mark attendance and beacuse of fingerprint feature teacher and staff even mark attendance by fingerprint.
 
 ## Why did I build it?
-<!-- Write 2-4 sentences in your own words explaining the real school problem you wanted to solve. -->
+
+My Core Purpose behind building this project is that I want to implement this hardware in my school beacuse currently my school APSACS NMC Bahawalpur still working with paper work and registers which are so manual and I want to make a device that make these manual works automated
 
 ## How does it work?
-<!-- Explain in your own words how a student taps a card, how battery UPS works, and how it syncs attendance. -->
+
+The Working of this hardware is simple, I use esp32 as microcontroller, When this device on then it firstly connect to wifi (the wifi which is pre listed in esp32) and after connecting to wifi it fetch all data from database with secure encrption and this device write all attendance on database, I also build a complete school management web app (APSACS CONNECT) from which teachers and principal and all other staff (allowed staff) can see attendance.
+If it cannot connect to any wifi then as fallback its auto open hotspot with password(and this password is only knowned by adminstators) from which any admin can change wifi name and password so that this hardware only connect to that wifi
+and when this device is offline it still mark attendance and beacuse of esp32 it store data on it memory and when online then it sync automaticaly
+Students cards and fingerprint ids are pre defined in database from that my app (APSACS CONNECT).
 
 ## Photos & Renders
-<!-- Put your screenshots in images/ and link them here: -->
-<!-- ![3D CAD Case](images/cad_3d.png) -->
-<!-- ![PCB 3D View](images/pcb_3d.png) -->
-<!-- ![PCB 2D Layout](images/pcb_2d.png) -->
-<!-- ![Schematic](images/schematic.png) -->
+
+![3D Case Isometric](images/cad-isometric.png)
+![3D Case Top View](images/cad-top.png)
+![3D Case Bottom View](images/cad-bottom.png)
 
 ## CAD Link (Onshape)
-<!-- Paste your public Onshape document link here: -->
+
+https://cad.onshape.com/documents/9b0aea9cbe21b3172e24f590/w/020d8dc85215d6b83bc9f98d/e/6582ef9e69a1e40d477a27fd?renderMode=0&uiState=6b268efd89f1e413b2a1b2b0
 
 ## Bill of Materials (BOM)
-<!-- Copy your final BOM.csv items, direct links, and exact prices into a table here. -->
+
+See [BOM.csv](BOM.csv) for full itemized pricing and links.
