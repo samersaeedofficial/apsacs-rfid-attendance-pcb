@@ -1,24 +1,25 @@
-Item,Qty,Unit Price (USD),Shipping (USD),Total (USD),Vendor,Direct Product Link,Notes
-4-Layer PCB Prototype (100x100mm Green 1.6mm HASL 5pcs),1,8.00,0.00,8.00,JLCPCB,https://cart.jlcpcb.com/quote,apsacs-rfid-attendance_v1_Y4 bare boards (combined checkout shipping listed separately)
-Economic PCBA Assembly (Top Side 2pcs),1,86.50,0.00,86.50,JLCPCB,https://cart.jlcpcb.com/quote,JLCPCB SMT top-side assembly (2 boards)
-3D Printed Enclosure Base Box (Part 69 - 3201PA-F Nylon),1,61.53,0.00,61.53,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
-3D Printed Front Lid (Part 70 - 3201PA-F Nylon),1,18.50,0.00,18.50,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
-3D Printed Mounting Stand / Bracket (Part 73 - 3201PA-F Nylon),1,19.19,0.00,19.19,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
-3D Printed Latch / Access Cover (Part 74 - 3201PA-F Nylon),1,4.49,0.00,4.49,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
-3D Printed Hinge Pin (Hinge Pin - Part 1 - 3201PA-F Nylon),2,1.05,0.00,2.10,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS) - 2pcs
-JLCPCB + JLC3DP Combined Shipping (S.F Express Economy Checkout),1,0.00,45.23,45.23,JLCPCB / JLC3DP,https://cart.jlcpcb.com/quote,Combined checkout shipping for PCB/PCBA + 5 3D items (Checkout Grand Total $245.54; -$10 coupon available at payment)
-ESP32-WROOM-32E-N8 Wi-Fi/BLE Module,2,5.28,4.50,15.05,AliExpress,https://www.aliexpress.com/item/1005002181430737.html,2pcs WROOM-32E-N8 for U5 footprint
-R503 Circular Capacitive Fingerprint Sensor,1,14.45,6.32,20.77,AliExpress,https://www.aliexpress.com/item/33053655412.html,GROW Official HZGROW R503 Standard M25 for J7 FP header
-16x2 LCD Display + PCF8574 I2C Backpack,1,5.30,0.00,5.30,AliExpress,https://www.aliexpress.com/item/1005007758009506.html,SNVI LCD1602 Yellow I2C 5V Choice (Free combined Choice ship) for J5
-PN532 NFC RFID V3 Module Kit + Card/Tag,1,5.93,0.00,5.93,AliExpress,https://www.aliexpress.com/item/1005009519771350.html,Red V3 SPI Choice (Free combined Choice ship) for J4
-W5500 Ethernet LAN Module,1,6.00,0.00,6.00,AliExpress,https://www.aliexpress.com/item/1005009353017777.html,SNVI W5500 Blue Choice (Free combined Choice ship) for J6
-KCD11 Mini Panel-Mount Rocker Switch (5pcs),1,2.16,0.00,2.16,AliExpress,https://www.aliexpress.com/item/1005009965178851.html,KCD11 10x15mm 2-Pin SPST Choice for SW1
-2x18650 Parallel Battery Holder (Type 1),1,2.05,0.00,2.05,AliExpress,https://www.aliexpress.com/item/1005007482296213.html,18650 Parallel Holder Choice for BAT_3V7 J2
-LiitoKala Lii-35A 18650 3.7V 3500mAh Battery (2pcs),2,9.50,9.76,28.76,AliExpress,https://www.aliexpress.com/item/1005008772558033.html,2pcs LiitoKala Lii-35A 3500mAh UPS backup
-100Pcs XH2.54mm 26AWG 300mm Double Header Wires,1,7.19,1.97,9.16,AliExpress,https://www.aliexpress.com/item/1005010616193528.html,Pre-crimped 30cm XH2.54mm wires for internal JST-XH wiring
-XH2.54mm Straight 2P/3P/4P/5P Connector Kit,1,4.32,0.00,4.32,AliExpress,https://www.aliexpress.com/item/1005003339109941.html,JST-XH 2.54mm Straight male/female sockets (Choice)
-260PCS XH2.54 6P/7P/8P/9P/10P Connector Kit,1,6.86,0.00,6.86,AliExpress,https://www.aliexpress.com/item/1005010504063782.html,JST-XH 2.54mm 6P-10P male/female sockets (Choice)
-NINDEJIN 322pcs M3 Flat Wafer Head Screws + Nuts,1,8.54,0.00,8.54,AliExpress,https://www.aliexpress.com/item/1005004320254996.html,M3 stainless steel screws & nuts (Choice)
-100pcs M3 (OD 4.5mm Length 4mm) Brass Heat-Set Inserts,1,3.98,0.00,3.98,AliExpress,https://www.aliexpress.com/item/1005013154968574.html,Brass knurled inserts for 3D printed pillars (Choice)
-5V Passive Buzzer & 5mm Red/Green LEDs & CR2032 Cell,1,0.00,0.00,0.00,Local / Already Owned,Already Owned,Buzzer/LEDs already owned; CR2032 cell sourced locally
-AliExpress Import Taxes (Pakistan Checkout),1,48.68,0.00,48.68,AliExpress,https://www.aliexpress.com,Estimated Pakistan checkout import taxes (update exact USD from Cart)
+Part,Type,Quantity,Unit price (USD),Line total (USD),Link,Vendor,Funding,Notes
+4-Layer PCB Prototype (100x100mm Green 1.6mm HASL 5pcs),PCB,1,8.00,8.00,https://cart.jlcpcb.com/quote,JLCPCB,Grant,apsacs-rfid-attendance_v1_Y4 bare boards (combined checkout shipping listed separately)
+Economic PCBA Assembly (Top Side 2pcs),Part,1,86.50,86.50,https://cart.jlcpcb.com/quote,JLCPCB,Grant,JLCPCB SMT top-side assembly (2 boards)
+3D Printed Enclosure Base Box (Part 69 - 3201PA-F Nylon),3D printed,1,61.53,61.53,https://jlc3dp.com,JLC3DP,Grant,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Front Lid (Part 70 - 3201PA-F Nylon),3D printed,1,18.50,18.50,https://jlc3dp.com,JLC3DP,Grant,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Mounting Stand / Bracket (Part 73 - 3201PA-F Nylon),3D printed,1,19.19,19.19,https://jlc3dp.com,JLC3DP,Grant,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Latch / Access Cover (Part 74 - 3201PA-F Nylon),3D printed,1,4.49,4.49,https://jlc3dp.com,JLC3DP,Grant,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Hinge Pin (Hinge Pin - Part 1 - 3201PA-F Nylon),3D printed,2,1.05,2.10,https://jlc3dp.com,JLC3DP,Grant,3201PA-F Nylon Grayish Black (SLS) - 2pcs
+JLCPCB + JLC3DP Combined Shipping (S.F Express Economy Checkout),Shipping,1,0.00,45.23,https://cart.jlcpcb.com/quote,JLCPCB / JLC3DP,Grant,Combined checkout shipping for PCB/PCBA + 5 3D items (Checkout Grand Total $245.54; -$10 coupon available at payment)
+ESP32-WROOM-32E-N8 Wi-Fi/BLE Module,Part,2,5.28,15.05,https://www.aliexpress.com/item/1005002181430737.html,AliExpress,Grant,2pcs WROOM-32E-N8 for U5 footprint
+R503 Circular Capacitive Fingerprint Sensor,Part,1,14.45,20.77,https://www.aliexpress.com/item/33053655412.html,AliExpress,Grant,GROW Official HZGROW R503 Standard M25 for J7 FP header
+16x2 LCD Display + PCF8574 I2C Backpack,Part,1,5.30,5.30,https://www.aliexpress.com/item/1005007758009506.html,AliExpress,Grant,SNVI LCD1602 Yellow I2C 5V Choice (Free combined Choice ship) for J5
+PN532 NFC RFID V3 Module Kit + Card/Tag,Part,1,5.93,5.93,https://www.aliexpress.com/item/1005009519771350.html,AliExpress,Grant,Red V3 SPI Choice (Free combined Choice ship) for J4
+W5500 Ethernet LAN Module,Part,1,6.00,6.00,https://www.aliexpress.com/item/1005009353017777.html,AliExpress,Grant,SNVI W5500 Blue Choice (Free combined Choice ship) for J6
+KCD11 Mini Panel-Mount Rocker Switch (5pcs),Part,1,2.16,2.16,https://www.aliexpress.com/item/1005009965178851.html,AliExpress,Grant,KCD11 10x15mm 2-Pin SPST Choice for SW1
+2x18650 Parallel Battery Holder (Type 1),Part,1,2.05,2.05,https://www.aliexpress.com/item/1005007482296213.html,AliExpress,Grant,18650 Parallel Holder Choice for BAT_3V7 J2
+LiitoKala Lii-35A 18650 3.7V 3500mAh Battery (2pcs),Part,2,9.50,28.76,https://www.aliexpress.com/item/1005008772558033.html,AliExpress,Grant,2pcs LiitoKala Lii-35A 3500mAh UPS backup
+100Pcs XH2.54mm 26AWG 300mm Double Header Wires,Part,1,7.19,9.16,https://www.aliexpress.com/item/1005010616193528.html,AliExpress,Grant,Pre-crimped 30cm XH2.54mm wires for internal JST-XH wiring
+XH2.54mm Straight 2P/3P/4P/5P Connector Kit,Part,1,4.32,4.32,https://www.aliexpress.com/item/1005003339109941.html,AliExpress,Grant,JST-XH 2.54mm Straight male/female sockets (Choice)
+260PCS XH2.54 6P/7P/8P/9P/10P Connector Kit,Part,1,6.86,6.86,https://www.aliexpress.com/item/1005010504063782.html,AliExpress,Grant,JST-XH 2.54mm 6P-10P male/female sockets (Choice)
+NINDEJIN 322pcs M3 Flat Wafer Head Screws + Nuts,Part,1,8.54,8.54,https://www.aliexpress.com/item/1005004320254996.html,AliExpress,Grant,M3 stainless steel screws & nuts (Choice)
+100pcs M3 (OD 4.5mm Length 4mm) Brass Heat-Set Inserts,Part,1,3.98,3.98,https://www.aliexpress.com/item/1005013154968574.html,AliExpress,Grant,Brass knurled inserts for 3D printed pillars (Choice)
+5V Passive Buzzer & 5mm Red/Green LEDs & CR2032 Cell,Part,1,0.00,0.00,,Local / Already Owned,Already own,Already Owned · Buzzer/LEDs already owned; CR2032 cell sourced locally
+AliExpress Import Taxes (Pakistan Checkout),Tax or fee,1,48.68,48.68,https://www.aliexpress.com,AliExpress,Grant,Estimated Pakistan checkout import taxes (update exact USD from Cart)
+Total,,,,413.10,,,,
