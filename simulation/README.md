@@ -1,6 +1,6 @@
-# APSACS Smart Attendance v2.0 — Simulation & Testing Suite
+# APSACS Smart Attendance v2.1 — Simulation & Testing Suite
 
-Everything needed to **virtually test** and **compile** the v2.0 custom PCB firmware (`/firmware/smart_attendance_esp32.cpp`) without physical hardware yet.
+Everything needed to **virtually test** and **compile** the v2.1 custom PCB firmware (`/firmware/smart_attendance_esp32.cpp`) without physical hardware yet.
 
 ## 1. Interactive Virtual Hardware + Live Supabase Simulator (Recommended)
 No extra Python libraries or Arduino tools required. Connects directly to your live **APSACS Connect** Supabase backend (`esp32_heartbeat`, `esp32_get_rfid_roster`, `esp32_get_fp_roster`, `esp32_mark_rfid_tap`, `esp32_mark_fp_tap`, `esp32_fp_poll_command`, `esp32_update_fp_enroll_step`).
@@ -9,23 +9,31 @@ No extra Python libraries or Arduino tools required. Connects directly to your l
 python3 virtual_terminal.py
 ```
 Then open **http://127.0.0.1:5055** in your browser:
-- **16x2 LCD + WS2812B + Red/Green Panel LEDs + Audio Buzzer** mirror exact firmware states.
-- **PN532 RFID Reader:** Tap any real student card loaded from Supabase, generate unknown UIDs, or test **Pairing Mode**.
-- **R503Pro Fingerprint Touch Pad:** Scan existing staff slots (`1..1500`) OR enroll a staff member live when triggered from **APSACS Connect -> Attendance -> Fingerprints** (`step_1 -> lift -> step_2 -> completed`).
-- **Offline SPIFFS Queue + Battery Slider + Weekday Override:** Go Offline, tap cards/fingers (saved in `sim_flash_queue.json`), go Online to watch FIFO sync, or test **Today vs Weekday Date** if testing on Saturday/Sunday.
+- **16x2 Line-1 Marquee LCD + WS2812B + Red/Green LEDs + Buzzer:**
+  - Online Idle: `Scan Card or Finger` / `26 Dec| 08:15 AM` (live PKT clock).
+  - Check-IN (`< 10:00 AM` or first tap): `Hi, <Name>` (scrolls smoothly on Line 1 if `> 16` chars) / `IN: 07:55 AM [OK]`.
+  - Pre-10:00 AM Re-tap / Post-OUT Re-tap: `<Name>` / `Already Marked!!`.
+  - Short-Leave Check-OUT (`>= 10:00 AM` Students & Teachers/Staff):
+    - Approved Short Leave in APSACS Connect: `Bye, <Name>` / `OUT: 01:30 PM`.
+    - No Approved Short Leave: `<Name>` / `No Short Leave!`.
+  - Unknown Card / Fingerprint: `Unknown User!` / `Contact Admin`.
+  - Battery States: USB plug/unplug shows `Battery is Charging` or `Battery is Discharged` / `Percentage: XX%`; `<= 15%` unplugged replaces idle LCD with `Battery is Dead` / `Percentage: XX%` while keeping attendance active; `<= 6%` unplugged triggers a 5-second `Power Off in 5s` countdown into Deep Sleep until USB wake.
+- **Clock & Weekday Presets:** Override Date & PKT Time (`07:55 AM (IN)`, `01:30 PM (OUT)`, or `Live Clock`) to test Check-IN vs Short-Leave Check-OUT and weekend behavior anytime.
+- **R503Pro Fingerprint & PN532 RFID:** Tap real student cards from DB, scan staff fingerprint slots (`1..1500`), or run full live Web App fingerprint enrollment (`step_1 -> lift -> step_2 -> completed`).
+- **Offline SPIFFS Queue:** Go Offline, tap cards/fingers (persisted in `sim_flash_queue.json`), go Online to watch FIFO sync.
 
-Automated smoke test:
+Automated smoke & state-machine test:
 ```bash
 python3 virtual_terminal.py --self-test
 ```
 
-## 2. PlatformIO Firmware Compilation (Real PCB + Wokwi Builds)
-Inside `simulation/`:
+## 2. Arduino CLI & PlatformIO Compilation (Real PCB + Virtual Builds)
+Using bundled Arduino CLI (or PlatformIO inside `simulation/`):
 ```bash
-# Real 4-Layer PCB Hardware build (PN532 SPI + R503Pro UART + W5500 + DS3231 + LCD)
+# Real 4-Layer PCB Hardware build
 pio run -e esp32_pcb_v2
 
-# Virtual Simulation build (adds Serial triggers: TAP:<UID>, FP:<SLOT>, FP_TOUCH, BAT:<V>)
+# Virtual Simulation build (adds Serial triggers: TAP:, FP:, BAT:, CHG:, OFFLINE:)
 pio run -e sim_virtual
 
 # Upload when real ESP32 arrives on USB:
@@ -39,5 +47,5 @@ pio run -e esp32_pcb_v2 -t upload
    - `TAP:A1B2C3D4`
    - `FP:1`
    - `FP_TOUCH` / `FP_LIFT` (during active Web App fingerprint enrollment)
-   - `BAT:3.10` / `CHG:0`
-   - `STATUS`
+   - `BAT:3.40` / `CHG:0` / `OFFLINE:1`
+   - `WIFI_PORTAL`

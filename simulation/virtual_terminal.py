@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-APSACS Connect v2.0 - Virtual Attendance Hardware Terminal Simulator
-Mirrors firmware/smart_attendance_esp32.cpp state machine and communicates LIVE
-with Supabase RPCs (RFID, R503Pro Fingerprint Attendance & Enrollment, Heartbeat,
-Offline Flash Queue, Battery Telemetry, and 16x2 LCD + RGB + Buzzer UI).
+APSACS Connect v2.1 - Virtual Attendance Hardware Terminal Simulator
+Mirrors firmware/smart_attendance_esp32.cpp v2.1 state machine and communicates
+LIVE with Supabase RPCs (RFID, R503Pro Fingerprint Attendance & Enrollment,
+Short-Leave Check-OUT, Heartbeat, Offline Flash Queue, Battery Telemetry,
+Line-1 Marquee 16x2 LCD + RGB + Buzzer UI).
 Zero third-party Python dependencies required.
 """
 
@@ -12,7 +13,6 @@ import datetime
 import http.server
 import json
 import os
-import queue
 import socketserver
 import threading
 import time
@@ -30,6 +30,10 @@ DEVICE_API_KEY = "APSACS-RFID-2026-HW9X7K"
 
 SIM_DIR = os.path.dirname(os.path.abspath(__file__))
 FLASH_QUEUE_PATH = os.path.join(SIM_DIR, "sim_flash_queue.json")
+PKT_OFFSET = datetime.timedelta(hours=5)
+MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+BAT_LOW_WARN_PCT = 15
+BAT_CRITICAL_PCT = 6
 
 
 def call_supabase_rpc(rpc_name: str, payload: dict, timeout: float = 6.0) -> str:
@@ -55,8 +59,40 @@ def call_supabase_rpc(rpc_name: str, payload: dict, timeout: float = 6.0) -> str
         return str(raw)
 
 
+def evaluate_tap_transition(state_today: int, short_leave: int, is_after_10am: bool):
+    """
+    Exact Python mirror of firmware evaluateTapTransition():
+      1 = Checked IN
+      2 = Checked OUT (>= 10:00 AM with approved Short Leave)
+      3 = Already Marked (< 10:00 AM or already checked OUT)
+      4 = Checkout Denied (>= 10:00 AM without Short Leave)
+    Returns: (decision_code, new_state, new_short_leave)
+    """
+    if state_today == 0:
+        return 1, 1, short_leave
+    if state_today >= 2:
+        return 3, state_today, short_leave
+    if not is_after_10am:
+        return 3, state_today, short_leave
+    if short_leave:
+        return 2, 2, 0
+    return 4, state_today, short_leave
+
+
+def compute_battery_pct(volts: float) -> int:
+    pct = int(round((volts - 3.30) / (4.20 - 3.30) * 100.0))
+    return max(0, min(100, pct))
+
+
+def most_recent_weekday_iso() -> str:
+    pkt_today = (datetime.datetime.now(datetime.timezone.utc) + PKT_OFFSET).date()
+    while pkt_today.weekday() in (5, 6):
+        pkt_today -= datetime.timedelta(days=1)
+    return pkt_today.isoformat()
+
+
 class VirtualAttendanceDevice:
-    """Thread-safe digital twin of APSACS v2.0 ESP32 + PN532 + R503Pro + W5500 + LCD."""
+    """Thread-safe digital twin of APSACS v2.1 ESP32 + PN532 + R503Pro + W5500 + LCD."""
 
     def __init__(self, online: bool = True):
         self.lock = threading.RLock()
@@ -65,18 +101,26 @@ class VirtualAttendanceDevice:
         self.cloud_online = False
         self.cloud_date_verified = False
         self.date_override = ""  # Optional YYYY-MM-DD override for weekend testing
+        self.time_override = ""  # Optional HH:MM override for <10AM / >=10AM testing
         self.current_date = ""
         self.is_weekend = False
         self.pairing_mode = False
         self.roster_hash = ""
         self.server_epoch = int(time.time())
+        self.server_epoch_synced_at = time.time()
 
-        # Hardware state mirrors
+        # Hardware & battery state mirrors
         self.battery_volts = 4.12
         self.usb_charging = True
+        self.powered_off = False
+        self.shutdown_started_at = None
+        self.last_countdown_sec = -1
         self.battery_critical = False
-        self.lcd0 = "APSACS v2.0"
+
+        # 16x2 LCD + Marquee & indicators
+        self.lcd0_full = "Scan Card or Finger"
         self.lcd1 = "Booting..."
+        self.marquee_seq = 0
         self.rgb_color = "#0040ff"
         self.fp_ring_color = "#0077ff"
         self.green_led = False
@@ -85,8 +129,8 @@ class VirtualAttendanceDevice:
         self.feedback_until = 0.0
 
         # Cached rosters (from Supabase)
-        self.rfid_roster = []  # [{uid, name, marked}]
-        self.fp_roster = []    # [{slot_id, name, marked}]
+        self.rfid_roster = []  # [{uid, name, state, marked, short_leave}]
+        self.fp_roster = []    # [{slot_id, name, state, marked, short_leave}]
         self.pending_queue = self._load_flash_queue()
         self.logs = []
 
@@ -126,71 +170,58 @@ class VirtualAttendanceDevice:
             self.logs = self.logs[:120]
 
     def battery_pct(self) -> int:
-        pct = int((self.battery_volts - 3.30) / (4.20 - 3.30) * 100.0)
-        return max(0, min(100, pct))
+        return compute_battery_pct(self.battery_volts)
 
-    def _set_feedback(self, l0: str, l1: str, green: bool, red: bool, rgb: str, fp_rgb: str, tone_kind: int, hold: float = 2.4):
-        self.lcd0 = l0[:16]
-        self.lcd1 = l1[:16]
-        self.green_led = green
-        self.red_led = red
-        self.rgb_color = rgb
-        self.fp_ring_color = fp_rgb
-        self.last_tone = {"kind": tone_kind, "seq": self.last_tone["seq"] + 1}
-        self.feedback_until = time.time() + hold
+    def effective_pkt_datetime(self) -> datetime.datetime:
+        utc_now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        if self.cloud_date_verified and self.server_epoch > 1700000000:
+            est_utc = self.server_epoch + int(time.time() - self.server_epoch_synced_at)
+            utc_now = datetime.datetime.fromtimestamp(est_utc, tz=datetime.timezone.utc).replace(tzinfo=None)
+        pkt_dt = utc_now + PKT_OFFSET
+        if self.date_override:
+            try:
+                d = datetime.date.fromisoformat(self.date_override)
+                pkt_dt = pkt_dt.replace(year=d.year, month=d.month, day=d.day)
+            except ValueError:
+                pass
+        if self.time_override:
+            try:
+                parts = self.time_override.split(":")
+                hh = int(parts[0])
+                mm = int(parts[1]) if len(parts) > 1 else 0
+                if 0 <= hh <= 23 and 0 <= mm <= 59:
+                    pkt_dt = pkt_dt.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            except Exception:
+                pass
+        return pkt_dt
 
-    def _refresh_idle_lcd(self):
-        if time.time() < self.feedback_until:
-            return
-        if self.enroll["active"]:
-            st = self.enroll["stage"]
-            if st == "lift":
-                self.lcd0 = "Lift Finger..."
-                self.lcd1 = self.enroll["name"][:16]
-            elif st == "step_2":
-                self.lcd0 = "Place Again..."
-                self.lcd1 = f"Slot #{self.enroll['slot_id']}"
-            else:
-                self.lcd0 = f"Enroll #{self.enroll['slot_id']}"
-                self.lcd1 = self.enroll["name"][:16]
-            self.rgb_color = "#00b4dc"
-            self.fp_ring_color = "#00e5ff"
-            return
+    def effective_epoch(self) -> int:
+        pkt_dt = self.effective_pkt_datetime()
+        utc_dt = pkt_dt - PKT_OFFSET
+        return int(utc_dt.replace(tzinfo=datetime.timezone.utc).timestamp())
 
-        if self.battery_critical:
-            self.lcd0 = "LOW BATTERY!"
-            self.lcd1 = "Charge & Restart"
-            self.green_led = False
-            self.red_led = True
-            self.rgb_color = "#cc0000"
-            return
+    def format_idle_datetime(self) -> str:
+        pkt_dt = self.effective_pkt_datetime()
+        hr12 = pkt_dt.hour % 12 or 12
+        ap = "PM" if pkt_dt.hour >= 12 else "AM"
+        mon = MONTH_NAMES[(pkt_dt.month - 1) % 12]
+        return f"{pkt_dt.day:02d} {mon}| {hr12:02d}:{pkt_dt.minute:02d} {ap}"
 
-        if self.pairing_mode:
-            self.lcd0 = "PAIRING MODE ON"
-            self.lcd1 = "Tap New Card..."
-            self.green_led = True
-            self.red_led = False
-            self.rgb_color = "#00b4dc"
-            return
+    def format_time_12h(self) -> str:
+        pkt_dt = self.effective_pkt_datetime()
+        hr12 = pkt_dt.hour % 12 or 12
+        ap = "PM" if pkt_dt.hour >= 12 else "AM"
+        return f"{hr12:02d}:{pkt_dt.minute:02d} {ap}"
 
-        hhmm = datetime.datetime.now().strftime("%H:%M")
-        net = "ON " if self.cloud_online else ("OFF" if self.cloud_date_verified else "NET")
-        if self.cloud_date_verified:
-            self.lcd0 = "Weekend Off" if self.effective_weekend() else "Tap Card / FP!"
-        else:
-            self.lcd0 = "Connecting..."
-        self.lcd1 = f"{hhmm} {net} B:{self.battery_pct()}%"
-        self.green_led = self.cloud_online
-        self.red_led = (not self.cloud_online and not self.cloud_date_verified)
-        self.rgb_color = "#0055cc" if self.cloud_online else "#aa6600"
-        self.fp_ring_color = "#0077ff"
+    def is_after_10am(self) -> bool:
+        return self.effective_pkt_datetime().hour >= 10
 
     def effective_date(self) -> str:
         if self.date_override:
             return self.date_override
         if self.current_date:
             return self.current_date
-        return datetime.datetime.now().strftime("%Y-%m-%d")
+        return self.effective_pkt_datetime().strftime("%Y-%m-%d")
 
     def effective_weekend(self) -> bool:
         if self.date_override:
@@ -201,8 +232,134 @@ class VirtualAttendanceDevice:
                 pass
         return self.is_weekend
 
+    def _set_lcd_text(self, l0: str, l1: str):
+        l1_clipped = l1[:16]
+        if l0 != self.lcd0_full or l1_clipped != self.lcd1:
+            self.lcd0_full = l0
+            self.lcd1 = l1_clipped
+            self.marquee_seq += 1
+
+    def _set_feedback(self, l0: str, l1: str, green: bool, red: bool, rgb: str, fp_rgb: str, tone_kind: int, hold: float = 3.4):
+        if len(l0) > 16:
+            needed = 1.0 + (len(l0) - 16) * 0.34 + 0.75 + 0.6
+            if needed > hold:
+                hold = needed
+        self._set_lcd_text(l0, l1)
+        self.green_led = green
+        self.red_led = red
+        self.rgb_color = rgb
+        self.fp_ring_color = fp_rgb
+        self.last_tone = {"kind": tone_kind, "seq": self.last_tone["seq"] + 1}
+        self.feedback_until = time.time() + hold
+
+    def _process_battery_lifecycle(self):
+        pct = self.battery_pct()
+        if self.powered_off:
+            self._set_lcd_text("", "")
+            self.green_led = False
+            self.red_led = False
+            self.rgb_color = "#000000"
+            self.fp_ring_color = "#0f172a"
+            self.battery_critical = True
+            return
+
+        if not self.usb_charging and pct <= BAT_CRITICAL_PCT:
+            self.battery_critical = True
+            if self.shutdown_started_at is None:
+                self.shutdown_started_at = time.time()
+                self.last_countdown_sec = -1
+                self.log("PWR", f"Battery critical ({pct}%) -> Starting 5s shutdown countdown!")
+            elapsed = time.time() - self.shutdown_started_at
+            if elapsed >= 5.0:
+                self._power_off_device()
+                return
+            rem = max(1, 5 - int(elapsed))
+            self._set_lcd_text("Battery is Dead", f"Power Off in {rem}s")
+            self.green_led = False
+            self.red_led = True
+            self.rgb_color = "#dc0000"
+            if rem != self.last_countdown_sec:
+                self.last_countdown_sec = rem
+                self.last_tone = {"kind": 3, "seq": self.last_tone["seq"] + 1}
+            return
+
+        self.battery_critical = False
+        if self.shutdown_started_at is not None:
+            self.shutdown_started_at = None
+            self.last_countdown_sec = -1
+
+    def _power_off_device(self):
+        self.powered_off = True
+        self.cloud_online = False
+        self._save_flash_queue()
+        self._set_lcd_text("", "")
+        self.green_led = False
+        self.red_led = False
+        self.rgb_color = "#000000"
+        self.fp_ring_color = "#0f172a"
+        self.log("PWR", "Battery <= 6% countdown finished -> Saved queue & Deep Sleep!")
+
+    def _refresh_idle_lcd(self):
+        self._process_battery_lifecycle()
+        if self.powered_off or self.shutdown_started_at is not None:
+            return
+        if time.time() < self.feedback_until:
+            return
+
+        if self.enroll["active"]:
+            st = self.enroll["stage"]
+            if st == "lift":
+                self._set_lcd_text("Lift Finger...", self.enroll["name"])
+            elif st == "step_2":
+                self._set_lcd_text("Place Again...", f"Slot #{self.enroll['slot_id']}")
+            else:
+                self._set_lcd_text(f"Enroll #{self.enroll['slot_id']}", self.enroll["name"])
+            self.rgb_color = "#00b4dc"
+            self.fp_ring_color = "#00e5ff"
+            return
+
+        pct = self.battery_pct()
+        if (not self.usb_charging) and (pct <= BAT_LOW_WARN_PCT):
+            self._set_lcd_text("Battery is Dead", f"Percentage: {pct}%")
+            self.green_led = self.cloud_online
+            self.red_led = True
+            self.rgb_color = "#c83c00"
+            self.fp_ring_color = "#0077ff"
+            return
+
+        if self.pairing_mode:
+            self._set_lcd_text("PAIRING MODE ON", "Tap New Card...")
+            self.green_led = True
+            self.red_led = False
+            self.rgb_color = "#00b4dc"
+            self.fp_ring_color = "#0077ff"
+            return
+
+        dt_line = self.format_idle_datetime()
+        if not self.cloud_date_verified:
+            self._set_lcd_text("Connecting WiFi", dt_line)
+            self.green_led = False
+            self.red_led = True
+            self.rgb_color = "#0050c8"
+            self.fp_ring_color = "#0077ff"
+            return
+
+        if self.effective_weekend():
+            self._set_lcd_text("Weekend Off", dt_line)
+            self.green_led = False
+            self.red_led = False
+            self.rgb_color = "#a06400"
+            self.fp_ring_color = "#0077ff"
+            return
+
+        self._set_lcd_text("Scan Card or Finger", dt_line)
+        self.green_led = self.cloud_online
+        self.red_led = not self.cloud_online
+        self.rgb_color = "#0046b4" if self.cloud_online else "#784600"
+        self.fp_ring_color = "#0077ff"
+
     def sync_rosters(self) -> bool:
-        if not self.online_mode or self.battery_critical:
+        if not self.online_mode or self.powered_off:
             return False
         try:
             body = {"p_date": self.date_override or None, "p_device_key": DEVICE_API_KEY}
@@ -234,11 +391,31 @@ class VirtualAttendanceDevice:
                     self.is_weekend = (parts[2] == "1")
                     self.pairing_mode = (parts[3] == "1")
                     self.server_epoch = int(parts[4])
+                    self.server_epoch_synced_at = time.time()
                     self.roster_hash = parts[5]
             elif ln.startswith("CARD:"):
-                parts = ln.split(":", 3)
-                if len(parts) == 4:
-                    cards.append({"uid": parts[1].upper(), "marked": parts[2] == "1", "name": parts[3]})
+                parts = ln.split(":", 4)
+                if len(parts) == 5:
+                    st = int(parts[2])
+                    sl = 1 if parts[3] == "1" else 0
+                    cards.append({
+                        "uid": parts[1].upper(),
+                        "state": st,
+                        "marked": st >= 1,
+                        "short_leave": sl,
+                        "name": parts[4][:40],
+                    })
+                else:
+                    parts4 = ln.split(":", 3)
+                    if len(parts4) == 4:
+                        st = int(parts4[2])
+                        cards.append({
+                            "uid": parts4[1].upper(),
+                            "state": st,
+                            "marked": st >= 1,
+                            "short_leave": 0,
+                            "name": parts4[3][:40],
+                        })
         self.rfid_roster = cards
 
     def _parse_fp_roster(self, text: str):
@@ -246,13 +423,32 @@ class VirtualAttendanceDevice:
         fps = []
         for ln in lines:
             if ln.startswith("FP:"):
-                parts = ln.split(":", 3)
-                if len(parts) == 4:
-                    fps.append({"slot_id": int(parts[1]), "marked": parts[2] == "1", "name": parts[3]})
+                parts = ln.split(":", 4)
+                if len(parts) == 5:
+                    st = int(parts[2])
+                    sl = 1 if parts[3] == "1" else 0
+                    fps.append({
+                        "slot_id": int(parts[1]),
+                        "state": st,
+                        "marked": st >= 1,
+                        "short_leave": sl,
+                        "name": parts[4][:40],
+                    })
+                else:
+                    parts4 = ln.split(":", 3)
+                    if len(parts4) == 4:
+                        st = int(parts4[2])
+                        fps.append({
+                            "slot_id": int(parts4[1]),
+                            "state": st,
+                            "marked": st >= 1,
+                            "short_leave": 0,
+                            "name": parts4[3][:40],
+                        })
         self.fp_roster = fps
 
     def send_heartbeat(self):
-        if not self.online_mode or self.battery_critical:
+        if not self.online_mode or self.powered_off:
             with self.lock:
                 self.cloud_online = False
                 self._refresh_idle_lcd()
@@ -277,6 +473,7 @@ class VirtualAttendanceDevice:
                     with self.lock:
                         self.cloud_online = True
                         self.server_epoch = srv_ep
+                        self.server_epoch_synced_at = time.time()
                         self.is_weekend = srv_wk
                         self.pairing_mode = srv_pair
                         if (not self.cloud_date_verified) or (not self.date_override and srv_date != self.current_date) or (srv_hash != self.roster_hash):
@@ -291,7 +488,7 @@ class VirtualAttendanceDevice:
             self.log("WARN", f"Heartbeat failed: {exc}")
 
     def poll_enroll_command(self):
-        if not self.online_mode or self.battery_critical:
+        if not self.online_mode or self.powered_off:
             return
         try:
             res = call_supabase_rpc("esp32_fp_poll_command", {"p_device_key": DEVICE_API_KEY})
@@ -331,7 +528,7 @@ class VirtualAttendanceDevice:
             pass
 
     def flush_pending_queue(self):
-        if not self.online_mode or self.battery_critical:
+        if not self.online_mode or self.powered_off:
             return
         while True:
             with self.lock:
@@ -357,26 +554,41 @@ class VirtualAttendanceDevice:
                     self.pending_queue.pop(0)
                     self._save_flash_queue()
                 self.log("CLOUD", f"{item['kind']} ({item.get('uid') or '#' + str(item['slot_id'])}) -> {res}")
-                if res.startswith("OK:") or res.startswith("DUP:"):
+                if res.startswith(("OK:", "OUT:", "DUP:", "NO_LEAVE:")):
                     self.sync_rosters()
             except Exception as exc:
                 self.log("ERR", f"Queue flush stopped: {exc}")
                 return
+
+    def _show_tap_outcome(self, decision: int, name: str, tap_time_str: str):
+        if decision == -1:
+            self._set_feedback("Weekend Off", "School Closed", False, True, "#cc7700", "#aa00ff", 2)
+        elif decision == 1:
+            self._set_feedback(f"Hi, {name}", f"IN: {tap_time_str} [OK]", True, False, "#00b428", "#0077ff", 1)
+        elif decision == 2:
+            self._set_feedback(f"Bye, {name}", f"OUT: {tap_time_str}", True, False, "#00b428", "#0077ff", 1)
+        elif decision == 3:
+            self._set_feedback(name, "Already Marked!!", False, False, "#c88200", "#aa00ff", 2)
+        elif decision == 4:
+            self._set_feedback(name, "No Short Leave!", False, True, "#c80000", "#ff0000", 3)
+        else:
+            self._set_feedback("Unknown User!", "Contact Admin", False, True, "#c80000", "#ff0000", 3)
 
     def tap_rfid(self, raw_uid: str):
         uid = raw_uid.strip().upper()
         if not uid:
             return {"ok": False, "msg": "Empty UID"}
         with self.lock:
-            if self.battery_critical:
-                self._set_feedback("LOW BATTERY!", "Charge Device", False, True, "#cc0000", "#ff0000", 3)
-                return {"ok": False, "msg": "Battery critical lock"}
+            if self.powered_off or self.shutdown_started_at is not None:
+                return {"ok": False, "msg": "Device powered off / critical battery shutdown"}
             if not self.cloud_date_verified:
                 self._set_feedback("No Internet!", "Wait for Sync", False, True, "#cc0000", "#ff0000", 3)
                 return {"ok": False, "msg": "Date not verified"}
 
             tap_date = self.effective_date()
-            tap_epoch = int(time.time())
+            tap_epoch = self.effective_epoch()
+            tap_time_str = self.format_time_12h()
+
             if self.pairing_mode:
                 self._set_feedback("Card Paired!", uid, True, False, "#00b4dc", "#0077ff", 1)
                 self.pending_queue.append({"kind": "RFID", "uid": uid, "date": tap_date, "epoch": tap_epoch})
@@ -386,71 +598,77 @@ class VirtualAttendanceDevice:
                 return {"ok": True, "result": f"SCAN:{uid}"}
 
             if self.effective_weekend():
-                self._set_feedback("Weekend Off", "School Closed", False, True, "#cc7700", "#aa00ff", 2)
+                self._show_tap_outcome(-1, "", tap_time_str)
                 self.log("RFID", f"{uid} -> OFF:Weekend Off")
                 return {"ok": True, "result": "OFF:Weekend Off"}
 
             match = next((c for c in self.rfid_roster if c["uid"] == uid), None)
+            after_10am = self.is_after_10am()
             if match:
-                if match["marked"]:
-                    self._set_feedback("Already Marked!", match["name"], False, False, "#cc9900", "#aa00ff", 2)
-                    if self.online_mode:
-                        self.pending_queue.append({"kind": "RFID", "uid": uid, "date": tap_date, "epoch": tap_epoch})
-                    res = f"DUP:{match['name']}"
-                else:
-                    match["marked"] = True
-                    self._set_feedback("Marked Present!", match["name"], True, False, "#00cc44", "#00ff44", 1)
+                dec, new_state, new_sl = evaluate_tap_transition(match["state"], match["short_leave"], after_10am)
+                match["state"] = new_state
+                match["marked"] = new_state >= 1
+                match["short_leave"] = new_sl
+                self._show_tap_outcome(dec, match["name"], tap_time_str)
+                if dec in (1, 2):
                     self.pending_queue.append({"kind": "RFID", "uid": uid, "date": tap_date, "epoch": tap_epoch})
                     self._save_flash_queue()
-                    res = f"OK:{match['name']}"
+                elif dec == 4 and self.online_mode:
+                    self.pending_queue.append({"kind": "RFID", "uid": uid, "date": tap_date, "epoch": tap_epoch})
+                code_map = {1: f"OK:{tap_time_str}:{match['name']}", 2: f"OUT:{tap_time_str}:{match['name']}", 3: f"DUP:{match['name']}", 4: f"NO_LEAVE:{match['name']}"}
+                res = code_map[dec]
             else:
-                self._set_feedback("Unknown Card!", uid, False, True, "#cc0000", "#ff0000", 3)
+                self._show_tap_outcome(0, "", tap_time_str)
                 if self.online_mode:
                     self.pending_queue.append({"kind": "RFID", "uid": uid, "date": tap_date, "epoch": tap_epoch})
                 res = f"NEW:{uid}"
 
-            self.log("RFID", f"Tap {uid} -> {res}")
+            self.log("RFID", f"Tap {uid} @ {tap_date} {tap_time_str} -> {res}")
             if self.online_mode:
                 threading.Thread(target=self.flush_pending_queue, daemon=True).start()
             return {"ok": True, "result": res}
 
     def scan_fingerprint(self, slot_id: int):
         with self.lock:
-            if self.battery_critical:
-                self._set_feedback("LOW BATTERY!", "Charge Device", False, True, "#cc0000", "#ff0000", 3)
-                return {"ok": False, "msg": "Battery critical lock"}
+            if self.powered_off or self.shutdown_started_at is not None:
+                return {"ok": False, "msg": "Device powered off / critical battery shutdown"}
             if self.enroll["active"]:
                 return self.advance_enroll_step()
             if not self.cloud_date_verified:
                 self._set_feedback("No Internet!", "Wait for Sync", False, True, "#cc0000", "#ff0000", 3)
                 return {"ok": False, "msg": "Date not verified"}
+
+            tap_date = self.effective_date()
+            tap_epoch = self.effective_epoch()
+            tap_time_str = self.format_time_12h()
+
             if self.effective_weekend():
-                self._set_feedback("Weekend Off", "School Closed", False, True, "#cc7700", "#aa00ff", 2)
+                self._show_tap_outcome(-1, "", tap_time_str)
                 self.log("FP", f"Slot #{slot_id} -> OFF:Weekend Off")
                 return {"ok": True, "result": "OFF:Weekend Off"}
 
-            tap_date = self.effective_date()
-            tap_epoch = int(time.time())
             match = next((f for f in self.fp_roster if f["slot_id"] == slot_id), None)
+            after_10am = self.is_after_10am()
             if match:
-                if match["marked"]:
-                    self._set_feedback("FP Already In!", match["name"], False, False, "#cc9900", "#aa00ff", 2)
-                    if self.online_mode:
-                        self.pending_queue.append({"kind": "FP", "slot_id": slot_id, "date": tap_date, "epoch": tap_epoch})
-                    res = f"DUP:{match['name']}"
-                else:
-                    match["marked"] = True
-                    self._set_feedback("FP Present!", match["name"], True, False, "#00cc44", "#00ff44", 1)
+                dec, new_state, new_sl = evaluate_tap_transition(match["state"], match["short_leave"], after_10am)
+                match["state"] = new_state
+                match["marked"] = new_state >= 1
+                match["short_leave"] = new_sl
+                self._show_tap_outcome(dec, match["name"], tap_time_str)
+                if dec in (1, 2):
                     self.pending_queue.append({"kind": "FP", "slot_id": slot_id, "date": tap_date, "epoch": tap_epoch})
                     self._save_flash_queue()
-                    res = f"OK:{match['name']}"
+                elif dec == 4 and self.online_mode:
+                    self.pending_queue.append({"kind": "FP", "slot_id": slot_id, "date": tap_date, "epoch": tap_epoch})
+                code_map = {1: f"OK:{tap_time_str}:{match['name']}", 2: f"OUT:{tap_time_str}:{match['name']}", 3: f"DUP:{match['name']}", 4: f"NO_LEAVE:{match['name']}"}
+                res = code_map[dec]
             else:
-                self._set_feedback("FP Not Linked!", f"Slot #{slot_id}", False, True, "#cc0000", "#ff0000", 3)
+                self._show_tap_outcome(0, "", tap_time_str)
                 if self.online_mode:
                     self.pending_queue.append({"kind": "FP", "slot_id": slot_id, "date": tap_date, "epoch": tap_epoch})
                 res = f"NEW:{slot_id}"
 
-            self.log("FP", f"Scan Slot #{slot_id} -> {res}")
+            self.log("FP", f"Scan Slot #{slot_id} @ {tap_date} {tap_time_str} -> {res}")
             if self.online_mode:
                 threading.Thread(target=self.flush_pending_queue, daemon=True).start()
             return {"ok": True, "result": res}
@@ -513,22 +731,64 @@ class VirtualAttendanceDevice:
         return {"ok": True, "result": res}
 
     def set_controls(self, data: dict):
+        need_online_sync = False
         with self.lock:
             if "online" in data:
                 self.online_mode = bool(data["online"])
                 self.log("NET", f"Network switched to {'ONLINE' if self.online_mode else 'OFFLINE'}")
+                if self.online_mode and not self.powered_off:
+                    need_online_sync = True
             if "transport" in data:
                 self.transport = str(data["transport"])
+            if "battery_pct" in data:
+                target_pct = max(0, min(100, int(data["battery_pct"])))
+                self.battery_volts = round(3.30 + (target_pct / 100.0) * 0.90, 3)
             if "battery_volts" in data:
                 self.battery_volts = float(data["battery_volts"])
-                self.battery_critical = (not self.usb_charging) and (self.battery_volts < 3.15)
+
             if "usb_charging" in data:
-                self.usb_charging = bool(data["usb_charging"])
-                self.battery_critical = (not self.usb_charging) and (self.battery_volts < 3.15)
+                new_chg = bool(data["usb_charging"])
+                if new_chg != self.usb_charging:
+                    self.usb_charging = new_chg
+                    if new_chg and (self.powered_off or self.shutdown_started_at is not None):
+                        self.powered_off = False
+                        self.shutdown_started_at = None
+                        self.last_countdown_sec = -1
+                        self.log("PWR", "USB plugged in -> Waking device from shutdown!")
+                        if self.online_mode:
+                            need_online_sync = True
+                    pct = self.battery_pct()
+                    msg0 = "Battery is Charging" if new_chg else "Battery is Discharged"
+                    msg1 = f"Percentage: {pct}%"
+                    self.log("PWR", f"{msg0} ({msg1})")
+                    self._set_feedback(
+                        msg0, msg1,
+                        green=new_chg,
+                        red=(not new_chg and pct <= BAT_LOW_WARN_PCT),
+                        rgb="#00b428" if new_chg else "#c83c00",
+                        fp_rgb="#0077ff",
+                        tone_kind=4,
+                        hold=3.0,
+                    )
+
+            if data.get("wake_usb"):
+                self.powered_off = False
+                self.usb_charging = True
+                if self.battery_volts < 3.45:
+                    self.battery_volts = 3.55
+                self.shutdown_started_at = None
+                self.last_countdown_sec = -1
+                need_online_sync = self.online_mode
+                self._set_feedback("Battery is Charging", f"Percentage: {self.battery_pct()}%", True, False, "#00b428", "#0077ff", 4, hold=3.0)
+
             if "date_override" in data:
                 self.date_override = str(data["date_override"]).strip()
+                need_online_sync = self.online_mode and not self.powered_off
+            if "time_override" in data:
+                self.time_override = str(data["time_override"]).strip()
             self._refresh_idle_lcd()
-        if self.online_mode:
+
+        if need_online_sync:
             threading.Thread(target=self._online_resume, daemon=True).start()
         return self.snapshot()
 
@@ -540,21 +800,32 @@ class VirtualAttendanceDevice:
     def snapshot(self) -> dict:
         with self.lock:
             self._refresh_idle_lcd()
+            pkt_dt = self.effective_pkt_datetime()
+            future_warn = self.effective_epoch() > (int(time.time()) + 240)
             return {
                 "online_mode": self.online_mode,
                 "transport": self.transport,
                 "cloud_online": self.cloud_online,
                 "cloud_date_verified": self.cloud_date_verified,
                 "current_date": self.effective_date(),
+                "current_time_12h": self.format_time_12h(),
                 "date_override": self.date_override,
+                "time_override": self.time_override,
+                "is_after_10am": pkt_dt.hour >= 10,
+                "future_clock_warning": future_warn,
+                "recent_weekday": most_recent_weekday_iso(),
                 "is_weekend": self.effective_weekend(),
                 "pairing_mode": self.pairing_mode,
                 "battery_volts": round(self.battery_volts, 2),
                 "battery_pct": self.battery_pct(),
                 "usb_charging": self.usb_charging,
                 "battery_critical": self.battery_critical,
-                "lcd0": self.lcd0,
+                "powered_off": self.powered_off,
+                "shutdown_active": self.shutdown_started_at is not None,
+                "lcd0": self.lcd0_full[:16],
+                "lcd0_full": self.lcd0_full,
                 "lcd1": self.lcd1,
+                "marquee_seq": self.marquee_seq,
                 "rgb_color": self.rgb_color,
                 "fp_ring_color": self.fp_ring_color,
                 "green_led": self.green_led,
@@ -578,6 +849,8 @@ class VirtualAttendanceDevice:
             last_poll = time.time()
             while not self._stop_event.is_set():
                 now = time.time()
+                with self.lock:
+                    self._process_battery_lifecycle()
                 if now - last_hb >= 5.0:
                     last_hb = now
                     self.flush_pending_queue()
@@ -598,50 +871,55 @@ HTML_PAGE = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>APSACS v2.0 Virtual Attendance Terminal</title>
+<title>APSACS v2.1 Virtual Attendance Terminal</title>
 <style>
   * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
   body { margin: 0; background: #0b1120; color: #e2e8f0; padding: 18px; }
   h1 { margin: 0 0 4px; font-size: 20px; color: #38bdf8; }
-  .sub { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
-  .grid { display: grid; grid-template-columns: 380px 1fr; gap: 16px; max-width: 1280px; margin: auto; }
+  .sub { color: #94a3b8; font-size: 13px; margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: 400px 1fr; gap: 16px; max-width: 1320px; margin: auto; }
   .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; }
   .lcd { background: #3b7a2a; border: 4px solid #0f172a; border-radius: 10px; padding: 12px 14px;
          font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d9f99d;
-         font-size: 22px; line-height: 1.35; letter-spacing: 1px; box-shadow: inset 0 0 18px rgba(0,0,0,0.45); }
-  .leds { display: flex; gap: 14px; align-items: center; margin: 14px 0; }
+         font-size: 22px; line-height: 1.35; letter-spacing: 1px; white-space: pre;
+         min-height: 82px; box-shadow: inset 0 0 18px rgba(0,0,0,0.45); transition: background .25s; }
+  .lcd.off { background: #090d14; color: #1e293b; border-color: #1e293b; box-shadow: none; }
+  .leds { display: flex; gap: 14px; align-items: center; margin: 12px 0; }
   .led-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #475569; }
-  .fp-ring { width: 112px; height: 112px; border-radius: 50%; margin: 10px auto; display: flex;
+  .fp-ring { width: 108px; height: 108px; border-radius: 50%; margin: 10px auto; display: flex;
              align-items: center; justify-content: center; border: 7px solid #0077ff;
              background: #0f172a; cursor: pointer; font-weight: 700; text-align: center;
              transition: transform .12s, box-shadow .2s; }
   .fp-ring:active { transform: scale(0.95); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 8px 12px;
-           font-weight: 600; cursor: pointer; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 7px 11px;
+           font-weight: 600; cursor: pointer; font-size: 12px; }
   button.sec { background: #334155; }
   button.ok { background: #059669; }
   button.warn { background: #d97706; }
   button.err { background: #dc2626; }
   input, select { background: #0f172a; color: #f8fafc; border: 1px solid #475569;
-                  border-radius: 8px; padding: 7px 10px; font-size: 13px; }
-  .list { max-height: 190px; overflow-y: auto; border: 1px solid #334155; border-radius: 10px; padding: 6px; margin-top: 8px; }
+                  border-radius: 8px; padding: 6px 9px; font-size: 12px; }
+  .list { max-height: 205px; overflow-y: auto; border: 1px solid #334155; border-radius: 10px; padding: 6px; margin-top: 8px; }
   .item { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; border-bottom: 1px solid #263244; font-size: 13px; }
-  .pill { font-size: 11px; padding: 2px 7px; border-radius: 99px; font-weight: 700; }
+  .pill { font-size: 10px; padding: 2px 7px; border-radius: 99px; font-weight: 700; margin-left: 4px; }
   .p-ok { background: #064e3b; color: #6ee7b7; }
+  .p-out { background: #1e3a8a; color: #93c5fd; }
+  .p-sl { background: #78350f; color: #fcd34d; }
   .p-no { background: #334155; color: #cbd5e1; }
   .logs { background: #020617; font-family: ui-monospace, monospace; font-size: 12px; height: 190px;
           overflow-y: auto; padding: 10px; border-radius: 10px; color: #a5f3fc; margin-top: 8px; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .warn-banner { background: #451a03; border: 1px solid #d97706; color: #fde68a; border-radius: 8px; padding: 6px 10px; font-size: 11px; margin-top: 8px; display:none; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <div class="grid">
   <div class="card">
-    <h1>APSACS Virtual Terminal</h1>
+    <h1>APSACS v2.1 Virtual Terminal</h1>
     <div class="sub" id="statusLine">Loading live Supabase state...</div>
 
-    <div class="lcd">
+    <div class="lcd" id="lcdBox">
       <div id="lcd0">&nbsp;</div>
       <div id="lcd1">&nbsp;</div>
     </div>
@@ -653,19 +931,24 @@ HTML_PAGE = """<!DOCTYPE html>
       <label style="margin-left:auto;font-size:12px"><input type="checkbox" id="muteAudio"> Mute Buzzer</label>
     </div>
 
+    <div class="row" id="wakeRow" style="display:none;margin-bottom:8px">
+      <button class="ok" style="width:100%;padding:10px" onclick="setControl({wake_usb:true})">Plug USB 5V &amp; Power On Device</button>
+    </div>
+
     <hr style="border-color:#334155">
-    <h3 style="margin:8px 0 4px;font-size:15px">R503Pro Fingerprint Touch Pad</h3>
+    <h3 style="margin:8px 0 4px;font-size:14px">R503Pro Fingerprint Touch Pad</h3>
     <div class="fp-ring" id="fpRing" onclick="triggerActiveFp()">
       <span id="fpRingText">Touch<br>R503Pro</span>
     </div>
     <div class="row" style="justify-content:center">
-      <input id="customSlot" type="number" min="1" max="1500" value="1" style="width:90px">
+      <input id="customSlot" type="number" min="1" max="1500" value="1" style="width:82px">
       <button class="ok" onclick="scanFp(+document.getElementById('customSlot').value)">Scan Slot</button>
+      <button class="sec" onclick="scanFp(1499)">Unknown FP</button>
       <button class="warn" id="btnAutoEnroll" style="display:none" onclick="autoEnroll()">Auto-Complete Enroll</button>
     </div>
 
-    <hr style="border-color:#334155;margin:14px 0">
-    <h3 style="margin:0 0 6px;font-size:15px">Network, RTC & Battery Hardware</h3>
+    <hr style="border-color:#334155;margin:12px 0">
+    <h3 style="margin:0 0 6px;font-size:14px">Network, Battery &amp; RTC Clock Simulation</h3>
     <div class="row">
       <button id="btnNet" onclick="toggleOnline()">Toggle Online</button>
       <select id="transportSel" onchange="setControl({transport:this.value})">
@@ -674,39 +957,51 @@ HTML_PAGE = """<!DOCTYPE html>
       </select>
       <button class="sec" onclick="syncNow()">Force Sync</button>
     </div>
-    <div class="row" style="align-items:center;margin-top:10px">
-      <label style="font-size:12px">VBAT: <b id="vbatLbl">4.12V</b></label>
-      <input id="vbatSlider" type="range" min="3.00" max="4.20" step="0.05" value="4.12" style="flex:1" onchange="setControl({battery_volts:parseFloat(this.value)})">
+    <div class="row" style="margin-top:10px">
+      <label style="font-size:12px">VBAT: <b id="vbatLbl">4.12V (91%)</b></label>
+      <input id="vbatSlider" type="range" min="3.20" max="4.20" step="0.01" value="4.12" style="flex:1" onchange="setControl({battery_volts:parseFloat(this.value)})">
       <label style="font-size:12px"><input id="chgChk" type="checkbox" checked onchange="setControl({usb_charging:this.checked})"> USB 5V</label>
     </div>
-    <div class="row" style="align-items:center;margin-top:8px">
-      <label style="font-size:12px">Test Date Override:</label>
-      <input id="dateInput" type="date" onchange="setControl({date_override:this.value})">
-      <button class="sec" onclick="document.getElementById('dateInput').value='';setControl({date_override:''})">Today</button>
+    <div class="row">
+      <button class="ok" onclick="setControl({battery_pct:100})">100%</button>
+      <button class="warn" onclick="setControl({usb_charging:false,battery_pct:15})">15% Dead</button>
+      <button class="err" onclick="setControl({usb_charging:false,battery_pct:6})">6% PowerOff</button>
     </div>
+    <div class="row" style="margin-top:10px">
+      <label style="font-size:12px">Date:</label>
+      <input id="dateInput" type="date" onchange="setControl({date_override:this.value})">
+      <label style="font-size:12px">PKT Time:</label>
+      <input id="timeInput" type="time" onchange="setControl({time_override:this.value})">
+    </div>
+    <div class="row">
+      <button class="sec" onclick="applyPreset(curState.recent_weekday,'07:55')">07:55 AM (IN)</button>
+      <button class="sec" onclick="applyPreset(curState.recent_weekday,'13:30')">01:30 PM (OUT)</button>
+      <button class="sec" onclick="applyPreset('','')">Live Clock</button>
+    </div>
+    <div class="warn-banner" id="futureWarn">Selected PKT time is in the future: Supabase RPC uses server now() when epoch &gt; now()+5m. Use yesterday/last weekday for past-time RPC tests.</div>
   </div>
 
   <div style="display:flex;flex-direction:column;gap:14px">
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <h3 style="margin:0;font-size:15px">PN532 RFID Reader — Real DB Student Cards (<span id="rfidCount">0</span>)</h3>
         <div class="row" style="margin:0">
-          <input id="customUid" placeholder="Custom UID e.g. DEADC0DE" style="width:170px">
+          <input id="customUid" placeholder="Custom UID e.g. DEADC0DE" style="width:160px">
           <button onclick="tapRfid(document.getElementById('customUid').value)">Tap UID</button>
-          <button class="sec" onclick="tapRfid(Math.random().toString(16).slice(2,10).toUpperCase())">Random New</button>
+          <button class="sec" onclick="tapRfid(Math.random().toString(16).slice(2,10).toUpperCase())">Random Unknown</button>
         </div>
       </div>
       <div class="list" id="rfidList"></div>
     </div>
 
     <div class="card">
-      <h3 style="margin:0;font-size:15px">R503Pro Fingerprint Roster — Real DB Staff (<span id="fpCount">0</span>)</h3>
+      <h3 style="margin:0;font-size:15px">R503Pro Fingerprint Roster — Real DB Teachers &amp; Staff (<span id="fpCount">0</span>)</h3>
       <div class="list" id="fpList"></div>
     </div>
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <h3 style="margin:0;font-size:15px">Offline SPIFFS Flash Queue (<span id="pendCount">0</span>) & Live Supabase Logs</h3>
+        <h3 style="margin:0;font-size:15px">Offline SPIFFS Flash Queue (<span id="pendCount">0</span>) &amp; Live Supabase Logs</h3>
       </div>
       <div class="logs" id="logBox"></div>
     </div>
@@ -716,6 +1011,59 @@ HTML_PAGE = """<!DOCTYPE html>
 <script>
 let lastToneSeq = 0;
 let audioCtx = null;
+let curState = {};
+
+// Line-1-only smooth 16x2 marquee controller (mirrors firmware updateLcdMarquee)
+let marqueeSeq = -1;
+let marqueeLine0 = "";
+let marqueeLine1 = "";
+let marqueeIdx = 0;
+let marqueeAtEnd = false;
+let marqueeNextAt = 0;
+
+function pad16(s) {
+  const str = (s || "").slice(0, 16);
+  return str + " ".repeat(Math.max(0, 16 - str.length));
+}
+
+function drawLcd() {
+  const box = document.getElementById('lcdBox');
+  if (curState.powered_off) {
+    box.classList.add('off');
+    document.getElementById('lcd0').textContent = pad16("");
+    document.getElementById('lcd1').textContent = pad16("");
+    return;
+  }
+  box.classList.remove('off');
+  const full = marqueeLine0 || "";
+  const view0 = full.length <= 16 ? full : full.slice(marqueeIdx, marqueeIdx + 16);
+  document.getElementById('lcd0').textContent = pad16(view0);
+  document.getElementById('lcd1').textContent = pad16(marqueeLine1);
+}
+
+setInterval(() => {
+  if (!marqueeLine0 || marqueeLine0.length <= 16 || curState.powered_off) return;
+  const now = performance.now();
+  if (now < marqueeNextAt) return;
+  const maxOff = marqueeLine0.length - 16;
+  if (marqueeAtEnd) {
+    marqueeIdx = 0;
+    marqueeAtEnd = false;
+    marqueeNextAt = now + 1000;
+  } else if (marqueeIdx < maxOff) {
+    marqueeIdx++;
+    if (marqueeIdx === maxOff) {
+      marqueeAtEnd = true;
+      marqueeNextAt = now + 750;
+    } else {
+      marqueeNextAt = now + 340;
+    }
+  } else {
+    marqueeIdx = 0;
+    marqueeNextAt = now + 1000;
+  }
+  drawLcd();
+}, 120);
 
 function beep(kind) {
   if (document.getElementById('muteAudio').checked || !kind) return;
@@ -725,9 +1073,9 @@ function beep(kind) {
     const gain = audioCtx.createGain();
     osc.connect(gain); gain.connect(audioCtx.destination);
     gain.gain.value = 0.08;
-    osc.frequency.value = kind === 1 ? 2200 : (kind === 3 ? 520 : 1500);
+    osc.frequency.value = kind === 1 ? 2200 : (kind === 3 ? 520 : (kind === 4 ? 1900 : 1500));
     osc.start();
-    setTimeout(() => osc.stop(), kind === 3 ? 220 : 120);
+    setTimeout(() => osc.stop(), kind === 3 ? 220 : 110);
   } catch (e) {}
 }
 
@@ -738,17 +1086,33 @@ async function api(path, body) {
   return r.json();
 }
 
-let curState = {};
+function statePill(state, shortLeave) {
+  if (state >= 2) return '<span class="pill p-out">OUT</span>';
+  if (state === 1) {
+    return '<span class="pill p-ok">IN</span>' + (shortLeave ? '<span class="pill p-sl">SHORT LEAVE OK</span>' : '');
+  }
+  return '<span class="pill p-no">READY</span>';
+}
+
 function render(s) {
   curState = s;
-  document.getElementById('lcd0').textContent = s.lcd0 || '\\u00a0';
-  document.getElementById('lcd1').textContent = s.lcd1 || '\\u00a0';
+  if (s.marquee_seq !== marqueeSeq) {
+    marqueeSeq = s.marquee_seq;
+    marqueeLine0 = s.lcd0_full || "";
+    marqueeLine1 = s.lcd1 || "";
+    marqueeIdx = 0;
+    marqueeAtEnd = false;
+    marqueeNextAt = performance.now() + 1000;
+  }
+  drawLcd();
+
   document.getElementById('rgbLed').style.background = s.rgb_color;
   document.getElementById('greenLed').style.background = s.green_led ? '#22c55e' : '#0f172a';
   document.getElementById('redLed').style.background = s.red_led ? '#ef4444' : '#0f172a';
+  document.getElementById('wakeRow').style.display = s.powered_off ? 'flex' : 'none';
   const ring = document.getElementById('fpRing');
   ring.style.borderColor = s.fp_ring_color;
-  ring.style.boxShadow = `0 0 18px ${s.fp_ring_color}66`;
+  ring.style.boxShadow = s.powered_off ? 'none' : `0 0 18px ${s.fp_ring_color}66`;
 
   if (s.last_tone && s.last_tone.seq !== lastToneSeq) {
     lastToneSeq = s.last_tone.seq;
@@ -756,8 +1120,10 @@ function render(s) {
   }
 
   document.getElementById('statusLine').textContent =
-    `${s.online_mode ? 'ONLINE' : 'OFFLINE'} • ${s.transport} • Date: ${s.current_date}` +
-    (s.is_weekend ? ' (Weekend Off)' : '') + (s.pairing_mode ? ' • PAIRING ON' : '');
+    (s.powered_off ? 'DEEP SLEEP (OFF)' : (s.online_mode ? 'ONLINE' : 'OFFLINE')) +
+    ` • ${s.transport} • ${s.current_date} ${s.current_time_12h}` +
+    (s.is_after_10am ? ' (Checkout Window >=10AM)' : ' (Check-IN Window <10AM)') +
+    (s.is_weekend ? ' • Weekend Off' : '') + (s.pairing_mode ? ' • PAIRING ON' : '');
 
   const btnNet = document.getElementById('btnNet');
   btnNet.textContent = s.online_mode ? 'Go Offline (Test Queue)' : 'Go Online (Sync Queue)';
@@ -766,6 +1132,7 @@ function render(s) {
   document.getElementById('vbatLbl').textContent = `${s.battery_volts.toFixed(2)}V (${s.battery_pct}%)`;
   document.getElementById('vbatSlider').value = s.battery_volts;
   document.getElementById('chgChk').checked = s.usb_charging;
+  document.getElementById('futureWarn').style.display = s.future_clock_warning ? 'block' : 'none';
 
   const autoBtn = document.getElementById('btnAutoEnroll');
   const ringTxt = document.getElementById('fpRingText');
@@ -780,14 +1147,14 @@ function render(s) {
   document.getElementById('rfidCount').textContent = s.rfid_roster.length;
   document.getElementById('rfidList').innerHTML = s.rfid_roster.slice(0, 80).map(c =>
     `<div class="item"><span><b>${c.name}</b> <small style="color:#94a3b8">${c.uid}</small></span>
-     <span><span class="pill ${c.marked?'p-ok':'p-no'}">${c.marked?'MARKED':'READY'}</span>
+     <span>${statePill(c.state, c.short_leave)}
      <button style="margin-left:6px;padding:4px 9px" onclick="tapRfid('${c.uid}')">Tap</button></span></div>`
   ).join('') || '<div class="item">No RFID cards cached</div>';
 
   document.getElementById('fpCount').textContent = s.fp_roster.length;
   document.getElementById('fpList').innerHTML = s.fp_roster.map(f =>
     `<div class="item"><span><b>${f.name}</b> <small style="color:#94a3b8">Slot #${f.slot_id}</small></span>
-     <span><span class="pill ${f.marked?'p-ok':'p-no'}">${f.marked?'MARKED':'READY'}</span>
+     <span>${statePill(f.state, f.short_leave)}
      <button class="ok" style="margin-left:6px;padding:4px 9px" onclick="scanFp(${f.slot_id})">Scan</button></span></div>`
   ).join('') || '<div class="item">No fingerprints enrolled yet — use Web App Enroll!</div>';
 
@@ -806,10 +1173,15 @@ async function triggerActiveFp() {
 async function autoEnroll() { await api('/api/enroll_step', {auto: true}); refresh(); }
 async function toggleOnline() { await api('/api/control', {online: !curState.online_mode}); refresh(); }
 async function setControl(obj) { await api('/api/control', obj); refresh(); }
+async function applyPreset(d, t) {
+  document.getElementById('dateInput').value = d || '';
+  document.getElementById('timeInput').value = t || '';
+  await setControl({date_override: d || '', time_override: t || ''});
+}
 async function syncNow() { await api('/api/sync', {}); refresh(); }
 
 refresh();
-setInterval(refresh, 1000);
+setInterval(refresh, 400);
 </script>
 </body></html>
 """
@@ -862,7 +1234,54 @@ class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 def run_self_test():
-    """Safe end-to-end verification against live Supabase (read-only + safe weekend tap/offline queue check)."""
+    """End-to-end verification: live read-only Supabase RPC checks + offline state machine tests."""
+    # 1. Local v2.1 state transitions (IN -> Pre-10AM DUP -> Post-10AM No Leave -> Approved Short Leave OUT -> Post-OUT DUP)
+    d1, s1, sl1 = evaluate_tap_transition(0, 0, False)
+    assert (d1, s1) == (1, 1), f"Expected Check-IN (1,1), got {(d1, s1)}"
+    d2, s2, sl2 = evaluate_tap_transition(s1, sl1, False)
+    assert d2 == 3, f"Expected Pre-10AM Already Marked (3), got {d2}"
+    d3, s3, _ = evaluate_tap_transition(s2, 0, True)
+    assert d3 == 4, f"Expected Post-10AM No Short Leave (4), got {d3}"
+    d4, s4, sl4 = evaluate_tap_transition(s3, 1, True)
+    assert (d4, s4, sl4) == (2, 2, 0), f"Expected Approved Short Leave OUT (2,2,0), got {(d4, s4, sl4)}"
+    d5, _, _ = evaluate_tap_transition(s4, sl4, True)
+    assert d5 == 3, f"Expected Post-OUT Already Marked (3), got {d5}"
+    print("[PASS] Local State Machine: IN -> Pre-10AM DUP -> No Short Leave -> Approved OUT -> Post-OUT DUP")
+
+    # 2. Local battery charging popup, <=15% dead idle, and <=6% shutdown + wake test
+    local_dev = VirtualAttendanceDevice(online=False)
+    local_dev.cloud_date_verified = True
+    local_dev.is_weekend = False
+    local_dev.date_override = most_recent_weekday_iso()
+    local_dev.time_override = "08:15"
+    snap = local_dev.snapshot()
+    assert snap["lcd0_full"] == "Scan Card or Finger", f"Unexpected idle lcd0: {snap['lcd0_full']}"
+    assert "| 08:15 AM" in snap["lcd1"], f"Unexpected idle lcd1: {snap['lcd1']}"
+
+    # Unplug USB + 15% warning
+    snap = local_dev.set_controls({"usb_charging": False, "battery_pct": 15})
+    assert snap["lcd0_full"] == "Battery is Discharged" and snap["lcd1"] == "Percentage: 15%", f"Discharged popup mismatch: {snap}"
+    local_dev.feedback_until = 0.0
+    snap = local_dev.snapshot()
+    assert snap["lcd0_full"] == "Battery is Dead" and snap["lcd1"] == "Percentage: 15%", f"15% idle mismatch: {snap}"
+
+    # Plug USB back -> Charging popup
+    snap = local_dev.set_controls({"usb_charging": True, "battery_pct": 15})
+    assert snap["lcd0_full"] == "Battery is Charging" and snap["lcd1"] == "Percentage: 15%", f"Charging popup mismatch: {snap}"
+
+    # Drop to 6% & unplug -> countdown -> shutdown -> USB wake
+    local_dev.set_controls({"usb_charging": False, "battery_pct": 6})
+    local_dev.feedback_until = 0.0
+    snap = local_dev.snapshot()
+    assert snap["lcd0_full"] == "Battery is Dead" and "Power Off in" in snap["lcd1"], f"Countdown mismatch: {snap}"
+    local_dev.shutdown_started_at = time.time() - 5.2
+    snap = local_dev.snapshot()
+    assert snap["powered_off"] is True and snap["lcd0_full"] == "", f"Deep sleep mismatch: {snap}"
+    snap = local_dev.set_controls({"wake_usb": True})
+    assert snap["powered_off"] is False and snap["lcd0_full"] == "Battery is Charging", f"USB wake mismatch: {snap}"
+    print("[PASS] Battery Events, <=15% Dead Screen, <=6% 5s Countdown -> Deep Sleep -> USB Wake")
+
+    # 3. Live Supabase RPC checks (read-only + unassigned slot)
     dev = VirtualAttendanceDevice(online=True)
     ok = dev.sync_rosters()
     assert ok, "Failed to sync RFID/FP rosters from Supabase!"
@@ -877,23 +1296,20 @@ def run_self_test():
     poll = call_supabase_rpc("esp32_fp_poll_command", {"p_device_key": DEVICE_API_KEY})
     print(f"[PASS] FP Enroll Poll RPC OK -> {poll}")
 
-    # Test unknown card when offline + queue persistence -> flush test
-    if snap["rfid_roster"]:
-        sample = snap["rfid_roster"][0]
-        print(f"[INFO] Sample Real Student Card: {sample['name']} ({sample['uid']}) marked={sample['marked']}")
-    res_fp = call_supabase_rpc("esp32_mark_fp_tap", {"p_slot_id": 1499, "p_date": snap["current_date"], "p_check_in_epoch": int(time.time()), "p_device_key": DEVICE_API_KEY})
+    res_fp = call_supabase_rpc("esp32_mark_fp_tap", {
+        "p_slot_id": 1499,
+        "p_date": most_recent_weekday_iso(),
+        "p_check_in_epoch": int(time.time()),
+        "p_device_key": DEVICE_API_KEY,
+    })
+    assert res_fp == "NEW:1499", f"Expected NEW:1499 for unassigned slot, got {res_fp}"
     print(f"[PASS] FP Tap RPC Check (unassigned slot 1499) -> {res_fp}")
-
-    # Verify low-battery brownout guard logic cleanly
-    dev.set_controls({"usb_charging": False, "battery_volts": 3.05})
-    assert dev.snapshot()["battery_critical"] is True, "Battery critical guard did not engage!"
-    print("[PASS] Low-Battery Cut-Off Guard triggered cleanly at 3.05V (no USB)")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="APSACS v2.0 Virtual Hardware Simulator")
+    parser = argparse.ArgumentParser(description="APSACS v2.1 Virtual Hardware Simulator")
     parser.add_argument("--port", type=int, default=5055)
-    parser.add_argument("--self-test", action="store_true", help="Run automated Supabase E2E checks and exit")
+    parser.add_argument("--self-test", action="store_true", help="Run automated Supabase & state-machine E2E checks and exit")
     args = parser.parse_args()
 
     if args.self_test:
@@ -903,7 +1319,7 @@ def main():
     device = VirtualAttendanceDevice(online=True)
     device.start_background()
     server = ThreadedHTTPServer(("127.0.0.1", args.port), make_handler(device))
-    print(f"APSACS v2.0 Virtual Terminal running at http://127.0.0.1:{args.port}")
+    print(f"APSACS v2.1 Virtual Terminal running at http://127.0.0.1:{args.port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
