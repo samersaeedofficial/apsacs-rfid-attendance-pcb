@@ -1,4 +1,4 @@
-# APSACS Connect — Smart RFID Attendance Hardware (v2.0)
+# APSACS Connect — Smart RFID Attendance Hardware (v2.2)
 
 ## What is this project?
 
@@ -29,3 +29,22 @@ https://cad.onshape.com/documents/9b0aea9cbe21b3172e24f590/w/020d8dc85215d6b83bc
 ## Bill of Materials (BOM)
 
 See [BOM.csv](BOM.csv) for full itemized pricing and links.
+
+## Firmware (ESP32-WROOM-32E)
+
+The complete production firmware is located in [`firmware/smart_attendance_esp32.cpp`](firmware/smart_attendance_esp32.cpp):
+- **Dual Connectivity & Captive Portal:** Wi-Fi (`ESP32`), wired **W5500 Ethernet**, and fallback SoftAP hotspot (`192.168.4.1`) for credential updates.
+- **Identification & Short-Leave Check-OUT:** Reads **PN532 SPI RFID** cards (students) and **R503Pro UART** fingerprints (`1..1500` slots for teachers/staff), supporting morning check-in and post-10:00 AM approved short-leave check-out synced with Supabase.
+- **16x2 I2C LCD & Offline Failover:** Displays `"Scan Card/Finger"` + live PKT date/time (`DD Mon| HH:MM AM`), switches to `"Wifi Not Conn..."` / `"But You can Scan"` when offline using **SPIFFS** roster + **DS3231 RTC** queue persistence, and manages **18650 UPS** telemetry (`Charging!!!`, `<= 15% Battery is Dead`, `<= 6%` 5-second countdown deep sleep).
+
+## Virtual Hardware Simulator & Testing
+
+See [`simulation/README.md`](simulation/README.md) and [`simulation/virtual_terminal.py`](simulation/virtual_terminal.py) to test the full hardware UI, live Supabase RPCs, fingerprint enrollment, and battery states without physical boards:
+
+```bash
+python3 simulation/virtual_terminal.py
+```
+
+## Build Journal
+
+See [`JOURNAL.md`](JOURNAL.md) for the complete chronological hardware, PCB, CAD, and BOM log (`30h 42m` total logged time).
