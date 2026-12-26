@@ -17,8 +17,9 @@ Students cards and fingerprint ids are pre defined in database from that my app 
 
 ## Photos & Renders
 
-![3D Case Isometric](images/cad-isometric.png)
+![3D Case Isometric View](images/cad-isometric.png)
 ![3D Case Top View](images/cad-top.png)
+![3D Case Bottom Isometric View](images/cad-bottom-iso.png)
 ![3D Case Bottom View](images/cad-bottom.png)
 
 ## CAD Link (Onshape)
