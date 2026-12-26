@@ -46,7 +46,7 @@ These are those LEDs which shows the attendance status, the green led blinks whe
 - Buzzer:  
 I chosse buzzer for this hardware beacuse when student tap their card for attendance then for confirmation that your attendance is marked a buzzer sounds up. This is effective for those students that are blind (disabled students), that can't see the display.
 
-# Issues that I face while building schemetric circuit design
+## Issues that I face while building schemetric circuit design
 I incounter many issues and errors while building schemetric circuit since this is my first hands on experience but I use Electric Rules Checker of Kicat (Since I am Building PCB in Kicat) from which I can see the exact root of that errors like Lose of Power connection, etc and fix it one my one.
 I am using Kicat to make PCB design and schematic circuit design
 
@@ -64,7 +64,7 @@ Hours: Desiging this PCB require me only _5 hours_ beacuse all the components is
 I also face many issues and errors while building this pcb but using DRC I can recognaize the root of the error and fix it.
 Now the PCB is completly Build.
 
-# 3. Designed 3D enclosure, lid logo, and stand in Onshape
+## 3. Designed 3D enclosure, lid logo, and stand in Onshape
 After Completing the PCB I then making the 3d box of this component firstly I make the floow and outer walls and lid and then I import the PCB and place on correct position then I cut the area for 16x2 LCD from the lid and make little holes for LEDs, and also make area for ethernet module with back side support, I add the srew M3 holes at the corner of lid for fitting the lid to the Main box So that lid can be open and close. Then I am building the bottom side of this 3d box where this design helps to mount at the wall of gate. I also added srew holes to the bottom of lid where rfid reader can place and I mao and size all the areas of every component where the component is placed and design accoundingly.
 
 ![](https://fabricate.hackclub-assets.com/a2aedcf38e1898162c012fede941e02bdbadc2549b9a0130082079d0f547b84b/image-png/Screenshot%20From%202026-12-22%2018-47-20.png)
