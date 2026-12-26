@@ -11,3 +11,11 @@ fp-info-cache
 # OS files
 .DS_Store
 Thumbs.db
+
+# Simulation build artifacts & runtime flash queue
+simulation/build/
+simulation/.pio/
+simulation/.venv/
+simulation/sim_flash_queue.json
+__pycache__/
+simulation/arduino_sketch/build/
