@@ -879,11 +879,16 @@ HTML_PAGE = """<!DOCTYPE html>
   .sub { color: #94a3b8; font-size: 13px; margin-bottom: 14px; }
   .grid { display: grid; grid-template-columns: 400px 1fr; gap: 16px; max-width: 1320px; margin: auto; }
   .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; }
-  .lcd { background: #3b7a2a; border: 4px solid #0f172a; border-radius: 10px; padding: 12px 14px;
-         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #d9f99d;
-         font-size: 22px; line-height: 1.35; letter-spacing: 1px; white-space: pre;
-         min-height: 82px; box-shadow: inset 0 0 18px rgba(0,0,0,0.45); transition: background .25s; }
-  .lcd.off { background: #090d14; color: #1e293b; border-color: #1e293b; box-shadow: none; }
+  .lcd { background: linear-gradient(180deg, #3f842d 0%, #346f24 100%); border: 5px solid #0f172a;
+         border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column;
+         justify-content: center; align-items: center; gap: 6px;
+         box-shadow: inset 0 0 18px rgba(0,0,0,0.45); transition: background .25s; }
+  .lcd-row { font-family: 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+             color: #e4ff9c; font-size: 25px; line-height: 1.2; letter-spacing: 2px;
+             white-space: pre; overflow: hidden; max-width: 100%;
+             text-shadow: 0 0 6px rgba(228, 255, 156, 0.25); }
+  .lcd.off { background: #090d14; border-color: #1e293b; box-shadow: none; }
+  .lcd.off .lcd-row { color: #1e293b; text-shadow: none; }
   .leds { display: flex; gap: 14px; align-items: center; margin: 12px 0; }
   .led-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #475569; }
   .fp-ring { width: 108px; height: 108px; border-radius: 50%; margin: 10px auto; display: flex;
@@ -920,8 +925,8 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="sub" id="statusLine">Loading live Supabase state...</div>
 
     <div class="lcd" id="lcdBox">
-      <div id="lcd0">&nbsp;</div>
-      <div id="lcd1">&nbsp;</div>
+      <div class="lcd-row" id="lcd0">                </div>
+      <div class="lcd-row" id="lcd1">                </div>
     </div>
 
     <div class="leds">
@@ -986,7 +991,7 @@ HTML_PAGE = """<!DOCTYPE html>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <h3 style="margin:0;font-size:15px">PN532 RFID Reader — Real DB Student Cards (<span id="rfidCount">0</span>)</h3>
         <div class="row" style="margin:0">
-          <input id="customUid" placeholder="Custom UID e.g. DEADC0DE" style="width:160px">
+          <input id="customUid" placeholder="Custom UID e.g. DEADC0DE" style="width:195px">
           <button onclick="tapRfid(document.getElementById('customUid').value)">Tap UID</button>
           <button class="sec" onclick="tapRfid(Math.random().toString(16).slice(2,10).toUpperCase())">Random Unknown</button>
         </div>
