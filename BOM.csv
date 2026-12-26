@@ -1,12 +1,12 @@
 Item,Qty,Unit Price (USD),Shipping (USD),Total (USD),Vendor,Direct Product Link,Notes
 4-Layer PCB Prototype (100x100mm Green 1.6mm HASL 5pcs),1,8.00,0.00,8.00,JLCPCB,https://cart.jlcpcb.com/quote,apsacs-rfid-attendance_v1_Y4 bare boards (combined checkout shipping listed separately)
 Economic PCBA Assembly (Top Side 2pcs),1,86.50,0.00,86.50,JLCPCB,https://cart.jlcpcb.com/quote,JLCPCB SMT top-side assembly (2 boards)
-3D Printed Enclosure Base Box (Part 69 - PA12-HP Nylon Black),1,110.03,0.00,110.03,JLC3DP,https://jlc3dp.com,18x18x7cm (291.86 cm3) MJF PA12-HP Nylon Dyed Black
-3D Printed Front Lid (Part 70 - PA12-HP Nylon Black),1,28.23,0.00,28.23,JLC3DP,https://jlc3dp.com,18x17.997x0.6cm (74.88 cm3) MJF PA12-HP Nylon Dyed Black
-3D Printed Mounting Stand / Bracket (Part 73 - PA12-HP Nylon Black),1,29.30,0.00,29.30,JLC3DP,https://jlc3dp.com,16.399x13.2x5.22cm (77.71 cm3) MJF PA12-HP Nylon Dyed Black
-3D Printed Latch / Access Cover (Part 74 - PA12-HP Nylon Black),1,6.91,0.00,6.91,JLC3DP,https://jlc3dp.com,9.45x7.9x0.6cm (18.32 cm3) MJF PA12-HP Nylon Dyed Black
-3D Printed Hinge Pin (Hinge Pin - Part 1 - PA12-HP Nylon Black),1,1.05,0.00,1.05,JLC3DP,https://jlc3dp.com,2.53x0.55x0.549cm (0.19 cm3) MJF PA12-HP Nylon Dyed Black
-JLCPCB + JLC3DP Combined Shipping (S.F Express Economy Checkout),1,0.00,45.23,45.23,JLCPCB / JLC3DP,https://cart.jlcpcb.com/quote,Combined checkout shipping for PCB/PCBA + 5 3D parts (Checkout Grand Total $315.25; -$10 coupon available at payment)
+3D Printed Enclosure Base Box (Part 69 - 3201PA-F Nylon),1,61.53,0.00,61.53,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Front Lid (Part 70 - 3201PA-F Nylon),1,18.50,0.00,18.50,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Mounting Stand / Bracket (Part 73 - 3201PA-F Nylon),1,19.19,0.00,19.19,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Latch / Access Cover (Part 74 - 3201PA-F Nylon),1,4.49,0.00,4.49,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS)
+3D Printed Hinge Pin (Hinge Pin - Part 1 - 3201PA-F Nylon),2,1.05,0.00,2.10,JLC3DP,https://jlc3dp.com,3201PA-F Nylon Grayish Black (SLS) - 2pcs
+JLCPCB + JLC3DP Combined Shipping (S.F Express Economy Checkout),1,0.00,45.23,45.23,JLCPCB / JLC3DP,https://cart.jlcpcb.com/quote,Combined checkout shipping for PCB/PCBA + 5 3D items (Checkout Grand Total $245.54; -$10 coupon available at payment)
 ESP32-WROOM-32E-N8 Wi-Fi/BLE Module,2,5.28,4.50,15.05,AliExpress,https://www.aliexpress.com/item/1005002181430737.html,2pcs WROOM-32E-N8 for U5 footprint
 R503 Circular Capacitive Fingerprint Sensor,1,14.45,6.32,20.77,AliExpress,https://www.aliexpress.com/item/33053655412.html,GROW Official HZGROW R503 Standard M25 for J7 FP header
 16x2 LCD Display + PCF8574 I2C Backpack,1,5.30,0.00,5.30,AliExpress,https://www.aliexpress.com/item/1005007758009506.html,SNVI LCD1602 Yellow I2C 5V Choice (Free combined Choice ship) for J5
