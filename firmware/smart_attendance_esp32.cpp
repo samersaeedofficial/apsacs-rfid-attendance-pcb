@@ -20,17 +20,17 @@
 #include <Ethernet.h>
 
 // ============================================================================
-// APSACS CONNECT - SMART ATTENDANCE TERMINAL FIRMWARE (v2.1)
+// APSACS CONNECT - SMART ATTENDANCE TERMINAL FIRMWARE (v2.2)
 // Hardware Target : APSACS 4-Layer Custom PCB (ESP32-WROOM-32E)
 // Features        :
 //   - PN532 SPI RFID + R503Pro UART2 Fingerprint (1..1500 slots) + W5500 ETH
-//   - Line-1 Smooth Marquee LCD Display ("Scan Card or Finger", "26 Dec| 08:15 AM")
-//   - Check-In ("Hi, <Name>" / "IN: HH:MM AM [OK]")
-//   - Already Marked < 10:00 AM ("<Name>" / "Already Marked!!")
-//   - Short-Leave Check-Out >= 10:00 AM ("Bye, <Name>" / "OUT: HH:MM PM")
+//   - Fixed 16x2 LCD ("Scan Card/Finger", "26 Dec| 08:15 AM") with "..." fit
+//   - Offline Mode Idle ("Wifi Not Conn..." / "But You can Scan")
+//   - Check-In ("<Name>" / "IN: HH:MM AM") & Already Marked ("Already Marked!!")
+//   - Short-Leave Check-Out >= 10:00 AM ("<Name>" / "OUT: HH:MM PM")
 //   - Denied Checkout without DB Short Leave ("<Name>" / "No Short Leave!")
 //   - Unregistered Card/Finger ("Unknown User!" / "Contact Admin")
-//   - Charging/Discharged Transition Popup + <=15% Dead Idle + <=6% 5s Shutdown
+//   - Charging!!! / Discharged!!! Popup + <=15% Dead Idle + <=6% 5s Shutdown
 // ============================================================================
 
 #ifndef VIRTUAL_SIM_MODE
@@ -82,8 +82,9 @@ const char* DEVICE_API_KEY    = "APSACS-RFID-2026-HW9X7K";
 // Limits & Storage
 #define MAX_CARDS             450
 #define MAX_FP_ROSTER         300
+#define MAX_FP_SENSOR_SLOTS  1500
 #define MAX_PENDING_TAPS      150
-#define MAX_NAME_LEN          41   // 40 chars + null terminator for smooth Line-1 slide
+#define MAX_NAME_LEN          41   // Full DB name up to 40 chars (LCD auto-fits with "...")
 #define ROSTER_FILE_PATH      "/rfid_roster.txt"
 #define FP_ROSTER_FILE_PATH   "/fp_roster.txt"
 #define PENDING_FILE_PATH     "/pending_taps.txt"
@@ -100,9 +101,6 @@ const unsigned long HEARTBEAT_INTERVAL_MS   = 5000;
 const unsigned long FP_POLL_INTERVAL_MS     = 1200;
 const unsigned long CORE0_HANG_TIMEOUT_MS   = 60000;
 const unsigned long TAP_COOLDOWN_MS         = 2500;
-const unsigned long MARQUEE_PAUSE_START_MS  = 1000;
-const unsigned long MARQUEE_STEP_MS         = 340;
-const unsigned long MARQUEE_PAUSE_END_MS    = 750;
 
 // ============================================================================
 // 3. PERIPHERALS & GLOBAL STATE
@@ -170,14 +168,9 @@ unsigned long lastWifiCheckMs         = 0;
 unsigned long forceBtnPressStartMs    = 0;
 bool brownoutCountCleared             = false;
 
-// LCD Marquee (Line-1-only smooth slide; Line 2 stays fixed)
-String lcdFullLine0   = "";
-String lcdFullLine1   = "";
+// LCD Feedback state (no marquee sliding; >16 chars auto-truncated with "...")
 String lcdDrawnLine0  = "";
 String lcdDrawnLine1  = "";
-int    marqueeIndex   = 0;
-unsigned long marqueeNextTickMs = 0;
-bool   marqueeAtEnd   = false;
 bool   feedbackActive = false;
 unsigned long feedbackUntilMs      = 0;
 unsigned long lastIdleLcdRefreshMs = 0;
@@ -270,8 +263,17 @@ void safeCopyStr(char* dest, size_t maxLen, const String& src) {
   dest[n] = '\0';
 }
 
+String fitLcd16(const String& s) {
+  if (s.length() <= 16) return s;
+  String prefix = s.substring(0, 13);
+  while (prefix.endsWith(" ") || prefix.endsWith("\t")) {
+    prefix.remove(prefix.length() - 1);
+  }
+  return prefix + "...";
+}
+
 String pad16(const String& s) {
-  String out = s.substring(0, 16);
+  String out = fitLcd16(s);
   while (out.length() < 16) out += ' ';
   return out;
 }
@@ -300,34 +302,7 @@ void writeLcdLines(const String& row0, const String& row1) {
 }
 
 void setLcdText(const String& line0, const String& line1) {
-  if (line0 == lcdFullLine0 && line1 == lcdFullLine1) return;
-  lcdFullLine0 = line0;
-  lcdFullLine1 = line1;
-  marqueeIndex = 0;
-  marqueeAtEnd = false;
-  marqueeNextTickMs = millis() + MARQUEE_PAUSE_START_MS;
-  writeLcdLines(lcdFullLine0.substring(0, 16), lcdFullLine1);
-}
-
-void updateLcdMarquee() {
-  if (lcdFullLine0.length() <= 16) return;
-  unsigned long now = millis();
-  if (now < marqueeNextTickMs) return;
-
-  int maxOffset = (int)lcdFullLine0.length() - 16;
-  if (marqueeAtEnd) {
-    marqueeIndex = 0;
-    marqueeAtEnd = false;
-    marqueeNextTickMs = now + MARQUEE_PAUSE_START_MS;
-  } else if (marqueeIndex < maxOffset) {
-    marqueeIndex++;
-    marqueeNextTickMs = now + ((marqueeIndex == maxOffset) ? MARQUEE_PAUSE_END_MS : MARQUEE_STEP_MS);
-    if (marqueeIndex == maxOffset) marqueeAtEnd = true;
-  } else {
-    marqueeIndex = 0;
-    marqueeNextTickMs = now + MARQUEE_PAUSE_START_MS;
-  }
-  writeLcdLines(lcdFullLine0.substring(marqueeIndex, marqueeIndex + 16), lcdFullLine1);
+  writeLcdLines(line0, line1);
 }
 
 void setRgbLed(uint8_t r, uint8_t g, uint8_t b) {
@@ -360,12 +335,7 @@ void playTonePattern(int kind) {
   }
 }
 
-void showFeedback(const String& line0, const String& line1, bool greenOk, bool redErr, int toneKind, unsigned long holdMs = 3400) {
-  // Extend hold cleanly if Line 1 needs time to scroll long names
-  if (line0.length() > 16) {
-    unsigned long needed = MARQUEE_PAUSE_START_MS + (line0.length() - 16) * MARQUEE_STEP_MS + MARQUEE_PAUSE_END_MS + 600;
-    if (needed > holdMs) holdMs = needed;
-  }
+void showFeedback(const String& line0, const String& line1, bool greenOk, bool redErr, int toneKind, unsigned long holdMs = 2600) {
   setLcdText(line0, line1);
   setPanelLeds(greenOk, redErr);
   if (greenOk && !redErr) {
@@ -432,7 +402,7 @@ void handleBatteryStateAndEvents() {
       shutdownCountdownActive = false;
       lastCountdownShownSec = -1;
     }
-    String msg0 = currentUsbCharging ? "Battery is Charging" : "Battery is Discharged";
+    String msg0 = currentUsbCharging ? "Charging!!!" : "Discharged!!!";
     String msg1 = "Percentage: " + String(currentBatteryPct) + "%";
     showFeedback(msg0, msg1, currentUsbCharging, !currentUsbCharging && currentBatteryPct <= BAT_LOW_WARN_PCT, 4, 3000);
     return;
@@ -809,7 +779,7 @@ void upsertRfidRam(const String& rawUid, const String& rawName, uint8_t stateCod
 }
 
 void upsertFpRam(uint16_t slotId, const String& rawName, uint8_t stateCode, uint8_t shortLeave) {
-  if (slotId == 0 || slotId > MAX_FP_ROSTER) return;
+  if (slotId == 0 || slotId > MAX_FP_SENSOR_SLOTS) return;
   String nm = rawName; nm.trim();
   if (nm.length() == 0) nm = "Staff";
   if (nm.length() >= MAX_NAME_LEN) nm = nm.substring(0, MAX_NAME_LEN - 1);
@@ -914,12 +884,19 @@ bool parseAndApplyRfidRoster(String payload, bool fromCloud) {
   if (parsedDate.length() != 10) { free(staging); return false; }
   if (fromCloud && parsedEpoch > 1700000000UL) updateServerClock(parsedEpoch);
 
+  String todayRtc = ""; bool wkRtc = false;
+  bool hasRtcToday = (!fromCloud && rtcReady && getTodayPktDate(todayRtc, wkRtc));
+
   portENTER_CRITICAL(&rosterMux);
   if (fromCloud) {
     currentRosterDate = parsedDate;
     isWeekendOff = parsedWeekend;
     pairingModeActive = parsedPairing;
     if (parsedHash.length() > 0) lastRosterHash = parsedHash;
+  } else if (hasRtcToday) {
+    currentRosterDate = todayRtc;
+    isWeekendOff = wkRtc;
+    cloudDateVerified = true;
   }
   memcpy(rfidRoster, staging, stagingCount * sizeof(CardEntry));
   rfidRosterCount = stagingCount;
@@ -954,7 +931,7 @@ bool parseAndApplyFpRoster(String payload, bool fromCloud) {
     String idStr, nm; uint8_t st = 0, sh = 0;
     if (parseRosterLineFields(line, idStr, st, sh, nm)) {
       uint16_t slot = (uint16_t)idStr.toInt();
-      if (slot >= 1 && slot <= MAX_FP_ROSTER) {
+      if (slot >= 1 && slot <= MAX_FP_SENSOR_SLOTS) {
         if (nm.length() == 0) nm = "Staff";
         staging[stagingCount].slotId = slot;
         safeCopyStr(staging[stagingCount].name, sizeof(staging[stagingCount].name), nm);
@@ -1111,7 +1088,7 @@ void pollFingerprintEnrollCommand() {
     if (c2 == -1 || c3 == -1 || c4 == -1) return;
     uint16_t slot = (uint16_t)res.substring(c1 + 1, c2).toInt();
     String lbl = res.substring(c2 + 1, c3), nm = res.substring(c3 + 1, c4), sid = res.substring(c4 + 1);
-    if (slot < 1 || slot > MAX_FP_ROSTER) return;
+    if (slot < 1 || slot > MAX_FP_SENSOR_SLOTS) return;
 
     portENTER_CRITICAL(&enrollMux);
     activeEnroll.active = true;
@@ -1294,7 +1271,12 @@ bool connectToSavedWiFi(unsigned long timeoutMs, bool saveToPrefs) {
   }
   WiFi.setAutoReconnect(false);
   if (saveToPrefs) lastSetupError = "Failed connecting to " + wifiSsid;
-  startSetupHotspot();
+  if (saveToPrefs || !cloudDateVerified || (rfidRosterCount == 0 && fpRosterCount == 0)) {
+    startSetupHotspot();
+  } else {
+    WiFi.setAutoReconnect(true);
+    cloudOnline = false;
+  }
   return false;
 }
 
@@ -1306,9 +1288,9 @@ void showAttendanceOutcome(int decision, const String& userName, uint32_t tapEpo
   if (decision == -1) {
     showFeedback("Weekend Off", "School Closed", false, true, 2);
   } else if (decision == 1) {
-    showFeedback("Hi, " + userName, "IN: " + tStr + " [OK]", true, false, 1);
+    showFeedback(userName, "IN: " + tStr, true, false, 1);
   } else if (decision == 2) {
-    showFeedback("Bye, " + userName, "OUT: " + tStr, true, false, 1);
+    showFeedback(userName, "OUT: " + tStr, true, false, 1);
   } else if (decision == 3) {
     showFeedback(userName, "Already Marked!!", false, false, 2);
   } else if (decision == 4) {
@@ -1351,7 +1333,7 @@ void handleRfidTap(String uid) {
 }
 
 void handleFingerprintScan(uint16_t slotId) {
-  if (slotId == 0 || slotId > MAX_FP_ROSTER || shutdownCountdownActive) return;
+  if (slotId == 0 || slotId > MAX_FP_SENSOR_SLOTS || shutdownCountdownActive) return;
 
   unsigned long now = millis();
   String key = "F:" + String(slotId);
@@ -1472,6 +1454,10 @@ void showIdleLcd() {
     setLcdText("PAIRING MODE ON", "Tap New Card...");
     setPanelLeds(true, false); setRgbLed(0, 180, 220); return;
   }
+  if (!cloudOnline) {
+    setLcdText("Wifi Not Connected", "But You can Scan");
+    setPanelLeds(false, true); setRgbLed(160, 70, 0); return;
+  }
   if (!cloudDateVerified) {
     setLcdText("Connecting WiFi", formatIdleDateTimeLine());
     setPanelLeds(false, true); setRgbLed(0, 80, 200); return;
@@ -1480,7 +1466,7 @@ void showIdleLcd() {
     setLcdText("Weekend Off", formatIdleDateTimeLine());
     setPanelLeds(false, false); setRgbLed(160, 100, 0); return;
   }
-  setLcdText("Scan Card or Finger", formatIdleDateTimeLine());
+  setLcdText("Scan Card/Finger", formatIdleDateTimeLine());
   setPanelLeds(cloudOnline, !cloudOnline);
   setRgbLed(cloudOnline ? 0 : 120, cloudOnline ? 70 : 70, cloudOnline ? 180 : 0);
 }
@@ -1529,7 +1515,7 @@ bool probeI2c(uint8_t addr) {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n=== APSACS Smart Attendance Terminal v2.1 ===");
+  Serial.println("\n=== APSACS Smart Attendance Terminal v2.2 ===");
 
   pinMode(PIN_EXT_RED, OUTPUT);
   pinMode(PIN_EXT_GREEN, OUTPUT);
@@ -1559,7 +1545,7 @@ void setup() {
     lcd->init(); lcd->backlight(); lcdReady = true;
   }
   if (probeI2c(0x68) && rtc.begin()) rtcReady = true;
-  setLcdText("APSACS v2.1", "Booting...");
+  setLcdText("APSACS v2.2", "Booting...");
 
   SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI);
   nfc.begin();
@@ -1601,7 +1587,6 @@ void setup() {
 void loop() {
   processSerialCommands();
   handleBatteryStateAndEvents();
-  updateLcdMarquee();
 
   if (shutdownCountdownActive) { delay(50); return; }
 
@@ -1641,7 +1626,11 @@ void loop() {
     lastWifiCheckMs = millis();
     if (WiFi.status() != WL_CONNECTED) {
       if (wifiDisconnectedSinceMs == 0) { wifiDisconnectedSinceMs = millis(); WiFi.reconnect(); }
-      else if (millis() - wifiDisconnectedSinceMs >= MIDDAY_WIFI_RETRY_MS) { wifiDisconnectedSinceMs = 0; startSetupHotspot(); }
+      else if (millis() - wifiDisconnectedSinceMs >= MIDDAY_WIFI_RETRY_MS) {
+        wifiDisconnectedSinceMs = 0;
+        if (!cloudDateVerified || (rfidRosterCount == 0 && fpRosterCount == 0)) startSetupHotspot();
+        else WiFi.reconnect();
+      }
       else WiFi.reconnect();
     } else if (wifiDisconnectedSinceMs != 0) {
       wifiDisconnectedSinceMs = 0; wifiStableSinceMs = millis(); syncRosterRequested = true;
